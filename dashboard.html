@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Cafe POS — Manager Dashboard</title>
+  <link rel="stylesheet" href="css/global.css" />
+  <link rel="stylesheet" href="css/dashboard.css" />
+</head>
+<body>
+  <header class="dash-header">
+    <div class="brand">
+      <h1>Brew & Bite POS</h1>
+      <span class="live-dot"></span> Live Sync
+    </div>
+    <nav class="dash-tabs">
+      <button class="dash-tab active" data-view="tablesView">Live Tables</button>
+      <button class="dash-tab" data-view="remindersView">Customer Reminders</button>
+    </nav>
+    <button class="btn btn-outline btn-sm" id="muteToggleBtn">Sound: ON</button>
+  </header>
+
+  <!-- View 1: Live Tables -->
+  <section id="tablesView" class="dash-view">
+    <div class="pos-layout">
+      <div class="tables-grid" id="tablesGrid"></div>
+
+      <aside class="order-panel" id="orderPanel">
+        <div class="empty-state">Select a table to view or edit its running bill.</div>
+      </aside>
+    </div>
+  </section>
+
+  <!-- View 2: Customer Reminders -->
+  <section id="remindersView" class="dash-view hidden">
+    <div class="reminders-toolbar">
+      <div class="filter-pills">
+        <button class="pill active" data-days="0">All Customers</button>
+        <button class="pill" data-days="30">30+ Days Ago</button>
+        <button class="pill" data-days="45">45+ Days Ago</button>
+      </div>
+      <div class="template-box">
+        <label for="offerTemplate">WhatsApp Offer Template (use <code>{name}</code>):</label>
+        <input type="text" id="offerTemplate" value="Hey {name}! We haven't seen you at Brew & Bite in a while. Show this message on your next visit for 15% off your bill!" />
+      </div>
+    </div>
+    <div class="reminders-table-wrap">
+      <table class="reminders-table">
+        <thead>
+          <tr>
+            <th>Name</th>
+            <th>Phone</th>
+            <th>Visits</th>
+            <th>Total Spent</th>
+            <th>Last Visit</th>
+            <th>Action</th>
+          </tr>
+        </thead>
+        <tbody id="remindersBody"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- Settle & Clear Modal -->
+  <div class="modal-backdrop hidden" id="settleModal">
+    <div class="modal">
+      <div class="modal-header">
+        <h2 id="settleTitle">Settle Table</h2>
+        <button class="close-btn" data-close="settleModal">&times;</button>
+      </div>
+      <div class="settle-body">
+        <p class="grand-total-display">Amount Due: <strong id="settleAmount">₹0</strong></p>
+        <label>Payment Mode</label>
+        <div class="payment-options">
+          <label><input type="radio" name="payMode" value="UPI" checked /> UPI</label>
+          <label><input type="radio" name="payMode" value="Cash" /> Cash</label>
+        </div>
+        <label>Customer Name (optional)</label>
+        <input type="text" id="settleCustName" placeholder="Walk-in Guest" />
+        <label>WhatsApp Number (for reminders)</label>
+        <input type="tel" id="settleCustPhone" placeholder="10-digit number" maxlength="10" />
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-outline" data-close="settleModal">Cancel</button>
+        <button class="btn btn-primary" id="confirmSettleBtn">Confirm & Clear Table</button>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="js/dashboard.js"></script>
+  <script type="module" src="js/reminders.js"></script>
+</body>
+</html>

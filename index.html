@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Cafe Menu — Order at Table</title>
+  <link rel="stylesheet" href="css/global.css" />
+  <link rel="stylesheet" href="css/customer.css" />
+</head>
+<body>
+  <header class="cust-header">
+    <div>
+      <h1>Brew & Bite Cafe</h1>
+      <span class="table-badge" id="tableBadge">Table 1</span>
+    </div>
+    <button class="btn btn-outline btn-sm" id="openBillBtn">
+      My Bill (<span id="billTotalBadge">₹0</span>)
+    </button>
+  </header>
+
+  <nav class="category-tabs" id="categoryTabs">
+    <button class="tab active" data-cat="All">All</button>
+    <button class="tab" data-cat="Coffee">Coffee</button>
+    <button class="tab" data-cat="Snacks">Snacks</button>
+    <button class="tab" data-cat="Beverages">Beverages</button>
+    <button class="tab" data-cat="Desserts">Desserts</button>
+  </nav>
+
+  <main class="menu-grid" id="menuGrid"></main>
+
+  <!-- Sticky Cart Bar -->
+  <div class="cart-bar hidden" id="cartBar">
+    <div>
+      <strong id="cartCount">0 items</strong>
+      <span id="cartSubtotal">₹0</span>
+    </div>
+    <button class="btn btn-primary" id="openOrderModalBtn">Review & Order</button>
+  </div>
+
+  <!-- Place Order Modal -->
+  <div class="modal-backdrop hidden" id="orderModal">
+    <div class="modal">
+      <div class="modal-header">
+        <h2>Confirm Order</h2>
+        <button class="close-btn" data-close="orderModal">&times;</button>
+      </div>
+      <div id="orderReviewList" class="bill-list"></div>
+      <div class="customer-info-box" id="customerInfoBox">
+        <p class="hint">Optional: Enter your details for your bill & offers</p>
+        <input type="text" id="custName" placeholder="Your Name" />
+        <input type="tel" id="custPhone" placeholder="WhatsApp Number (10 digits)" maxlength="10" />
+      </div>
+      <div class="modal-footer">
+        <strong>Total: <span id="orderModalTotal">₹0</span></strong>
+        <button class="btn btn-primary" id="placeOrderBtn">Place Order</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Live Running Bill Modal -->
+  <div class="modal-backdrop hidden" id="billModal">
+    <div class="modal">
+      <div class="modal-header">
+        <h2>Running Bill — <span id="billTableTitle">Table 1</span></h2>
+        <button class="close-btn" data-close="billModal">&times;</button>
+      </div>
+      <div id="liveBillList" class="bill-list">
+        <p class="empty-state">No items ordered yet.</p>
+      </div>
+      <div class="modal-footer">
+        <strong>Grand Total: <span id="liveBillTotal">₹0</span></strong>
+        <button class="btn btn-outline" data-close="billModal">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast hidden" id="toast"></div>
+
+  <script type="module" src="js/customer.js"></script>
+</body>
+</html>

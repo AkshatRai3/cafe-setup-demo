@@ -1,0 +1,48 @@
+.cust-header {
+  background: var(--surface); padding: 16px; display: flex; justify-content: space-between;
+  align-items: center; border-bottom: 1px solid var(--border); position: sticky; top: 0; z-index: 10;
+}
+.cust-header h1 { font-size: 1.2rem; }
+.table-badge {
+  display: inline-block; margin-top: 4px; font-size: 0.78rem; font-weight: 600;
+  background: #fef3c7; color: #92400e; padding: 2px 8px; border-radius: 99px;
+}
+
+.category-tabs {
+  display: flex; gap: 8px; overflow-x: auto; padding: 12px 16px; background: var(--bg);
+}
+.tab {
+  border: 1px solid var(--border); background: #fff; padding: 7px 14px;
+  border-radius: 99px; font-size: 0.85rem; cursor: pointer; white-space: nowrap;
+}
+.tab.active { background: var(--primary); color: #fff; border-color: var(--primary); }
+
+.menu-grid { padding: 0 16px 100px; display: grid; gap: 12px; max-width: 680px; margin: 0 auto; }
+.menu-card {
+  background: var(--surface); border-radius: var(--radius); padding: 14px;
+  display: flex; justify-content: space-between; align-items: center; box-shadow: var(--shadow);
+}
+.menu-info h3 { font-size: 1rem; margin-bottom: 4px; }
+.menu-info p { font-size: 0.82rem; color: var(--muted); margin-bottom: 6px; }
+.price { font-weight: 700; font-size: 0.95rem; }
+
+.qty-control { display: flex; align-items: center; gap: 10px; }
+.qty-btn {
+  width: 30px; height: 30px; border-radius: 8px; border: 1px solid var(--border);
+  background: #fff; font-weight: 700; font-size: 1rem; cursor: pointer;
+}
+
+.cart-bar {
+  position: fixed; bottom: 14px; left: 16px; right: 16px; max-width: 648px; margin: 0 auto;
+  background: var(--primary); color: #fff; padding: 12px 16px; border-radius: 14px;
+  display: flex; justify-content: space-between; align-items: center; box-shadow: 0 10px 25px rgba(0,0,0,0.25);
+}
+.cart-bar span { margin-left: 10px; color: #fcd34d; font-weight: 700; }
+.cart-bar .btn-primary { background: var(--accent); color: #fff; }
+
+.bill-list { display: grid; gap: 8px; max-height: 260px; overflow-y: auto; }
+.bill-row { display: flex; justify-content: space-between; font-size: 0.92rem; padding: 6px 0; border-bottom: 1px dashed var(--border); }
+.source-tag { font-size: 0.7rem; padding: 2px 6px; border-radius: 4px; background: #e5e7eb; margin-left: 6px; }
+
+.customer-info-box { margin-top: 14px; display: grid; gap: 8px; padding-top: 12px; border-top: 1px solid var(--border); }
+.hint { font-size: 0.8rem; color: var(--muted); }
