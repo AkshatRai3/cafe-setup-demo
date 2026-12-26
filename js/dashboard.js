@@ -9,6 +9,7 @@ let tablesState = {};
 let selectedTable = null;
 let soundOn = true;
 let initialLoad = true;
+let stopTableListener = null;
 
 function playChime() {
   if (!soundOn) return;
@@ -160,16 +161,24 @@ document.querySelectorAll("[data-close]").forEach(btn => {
   btn.addEventListener("click", () => document.getElementById(btn.dataset.close).classList.add("hidden"));
 });
 
-onSnapshot(collection(db, "tables"), (snapshot) => {
-  let pulsedId = null;
-  snapshot.docChanges().forEach(change => {
-    tablesState[change.doc.id] = change.doc.data();
-    if (!initialLoad && change.type === "modified" && change.doc.data().status === "occupied") {
-      pulsedId = change.doc.id;
-      playChime();
-    }
+export function startDashboard() {
+  stopDashboard();
+  stopTableListener = onSnapshot(collection(db, "tables"), (snapshot) => {
+    let pulsedId = null;
+    snapshot.docChanges().forEach(change => {
+      tablesState[change.doc.id] = change.doc.data();
+      if (!initialLoad && change.type === "modified" && change.doc.data().status === "occupied") {
+        pulsedId = change.doc.id;
+        playChime();
+      }
+    });
+    initialLoad = false;
+    renderTables(pulsedId);
+    if (selectedTable) renderOrderPanel();
   });
-  initialLoad = false;
-  renderTables(pulsedId);
-  if (selectedTable) renderOrderPanel();
-});
+}
+
+export function stopDashboard() {
+  stopTableListener?.();
+  stopTableListener = null;
+}

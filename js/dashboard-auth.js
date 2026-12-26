@@ -1,0 +1,87 @@
+import { auth } from "./firebase-config.js";
+import {
+  GoogleAuthProvider,
+  onAuthStateChanged,
+  signInWithPopup,
+  signOut
+} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+import { startDashboard, stopDashboard } from "./dashboard.js";
+import { startReminders, stopReminders } from "./reminders.js";
+
+const ADMIN_EMAILS = new Set(["akshatrai313@gmail.com"]);
+const signInScreen = document.getElementById("adminSignIn");
+const dashboardPortal = document.getElementById("dashboardPortal");
+const signInButton = document.getElementById("googleSignInBtn");
+const signOutButton = document.getElementById("signOutBtn");
+const authMessage = document.getElementById("authMessage");
+let dashboardStarted = false;
+
+function showSignIn(message = "") {
+  signInScreen.classList.remove("hidden");
+  dashboardPortal.classList.add("hidden");
+  authMessage.textContent = message;
+}
+
+function stopDashboardData() {
+  if (!dashboardStarted) return;
+  stopDashboard();
+  stopReminders();
+  dashboardStarted = false;
+}
+
+signInButton.addEventListener("click", async () => {
+  signInButton.disabled = true;
+  showSignIn("Opening Google sign-in…");
+  try {
+    await signInWithPopup(auth, new GoogleAuthProvider());
+  } catch (error) {
+    console.error("Google sign-in failed.", error);
+    showSignIn(`Sign-in failed: ${error.message}`);
+  } finally {
+    signInButton.disabled = false;
+  }
+});
+
+signOutButton.addEventListener("click", async () => {
+  signOutButton.disabled = true;
+  try {
+    await signOut(auth);
+  } catch (error) {
+    console.error("Sign-out failed.", error);
+    authMessage.textContent = `Sign-out failed: ${error.message}`;
+  } finally {
+    signOutButton.disabled = false;
+  }
+});
+
+onAuthStateChanged(auth, async (user) => {
+  const email = user?.email?.trim().toLowerCase();
+  if (!user) {
+    stopDashboardData();
+    showSignIn();
+    return;
+  }
+
+  if (!ADMIN_EMAILS.has(email)) {
+    stopDashboardData();
+    showSignIn("This Google account is not authorized to access the dashboard.");
+    try {
+      await signOut(auth);
+    } catch (error) {
+      console.error("Could not sign out the unauthorized account.", error);
+      authMessage.textContent += ` Sign-out failed: ${error.message}`;
+    }
+    return;
+  }
+
+  signInScreen.classList.add("hidden");
+  dashboardPortal.classList.remove("hidden");
+  document.getElementById("adminEmail").textContent = email;
+  authMessage.textContent = "";
+
+  if (!dashboardStarted) {
+    startDashboard();
+    startReminders();
+    dashboardStarted = true;
+  }
+});

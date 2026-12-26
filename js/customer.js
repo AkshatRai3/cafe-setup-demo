@@ -19,7 +19,7 @@ function showToast(msg) {
   t.classList.remove("hidden");
   setTimeout(() => t.classList.add("hidden"), 2500);
 }
-
+console.log("customer.js loaded");
 function renderMenu() {
   const grid = document.getElementById("menuGrid");
   const filtered = activeCategory === "All" ? MENU_ITEMS : MENU_ITEMS.filter(i => i.category === activeCategory);

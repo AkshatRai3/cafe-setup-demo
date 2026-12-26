@@ -3,6 +3,7 @@ import { collection, onSnapshot } from "https://www.gstatic.com/firebasejs/10.12
 
 let customers = [];
 let minDays = 0;
+let stopCustomersListener = null;
 
 function daysAgo(timestamp) {
   if (!timestamp?.toDate) return 0;
@@ -45,7 +46,15 @@ document.querySelectorAll(".filter-pills .pill").forEach(btn => {
 
 document.getElementById("offerTemplate").addEventListener("input", renderReminders);
 
-onSnapshot(collection(db, "customers"), (snap) => {
-  customers = snap.docs.map(d => d.data());
-  renderReminders();
-});
+export function startReminders() {
+  stopReminders();
+  stopCustomersListener = onSnapshot(collection(db, "customers"), (snap) => {
+    customers = snap.docs.map(d => d.data());
+    renderReminders();
+  });
+}
+
+export function stopReminders() {
+  stopCustomersListener?.();
+  stopCustomersListener = null;
+}
