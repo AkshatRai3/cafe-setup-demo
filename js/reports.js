@@ -1,0 +1,173 @@
+import { db } from "./firebase-config.js";
+import {
+  collection, getDocs, query, Timestamp, where
+} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+
+let reportsActive = false;
+let loading = false;
+
+function startOfDay(date) {
+  return new Date(date.getFullYear(), date.getMonth(), date.getDate());
+}
+
+function addDays(date, days) {
+  const result = new Date(date);
+  result.setDate(result.getDate() + days);
+  return result;
+}
+
+function getPeriods(range) {
+  const today = startOfDay(new Date());
+  const end = addDays(today, 1);
+  if (range === "7days") {
+    const start = addDays(today, -6);
+    return { start, end, compareStart: addDays(start, -7), compareEnd: start, label: "Last 7 Days" };
+  }
+  if (range === "month") {
+    const start = new Date(today.getFullYear(), today.getMonth(), 1);
+    const compareStart = new Date(today.getFullYear(), today.getMonth() - 1, 1);
+    return { start, end, compareStart, compareEnd: start, label: "This Month" };
+  }
+  const start = today;
+  const compareStart = addDays(today, -7);
+  return { start, end, compareStart, compareEnd: addDays(compareStart, 1), label: "Today" };
+}
+
+function toDate(value) {
+  return value?.toDate ? value.toDate() : null;
+}
+
+function inRange(date, start, end) {
+  return date && date >= start && date < end;
+}
+
+function summarize(orders) {
+  const summary = {
+    revenue: 0, count: 0,
+    cash: { revenue: 0, count: 0 },
+    upi: { revenue: 0, count: 0 },
+    bestsellers: new Map()
+  };
+  orders.forEach(order => {
+    const total = Number(order.total) || 0;
+    summary.revenue += total;
+    summary.count += 1;
+    const mode = String(order.paymentMode || "").toLowerCase();
+    if (mode === "cash") {
+      summary.cash.revenue += total;
+      summary.cash.count += 1;
+    } else if (mode === "upi") {
+      summary.upi.revenue += total;
+      summary.upi.count += 1;
+    }
+    (order.items || []).forEach(item => {
+      const name = item.name || "Menu item";
+      const qty = Number(item.qty) || 0;
+      const revenue = (Number(item.price) || 0) * qty;
+      const current = summary.bestsellers.get(name) || { name, qty: 0, revenue: 0 };
+      current.qty += qty;
+      current.revenue += revenue;
+      summary.bestsellers.set(name, current);
+    });
+  });
+  return summary;
+}
+
+function formatCurrency(value) {
+  return `₹${Math.round(value * 100) / 100}`;
+}
+
+function percentChange(current, previous, comparisonLabel) {
+  if (previous === 0) return current === 0 ? `0% vs. ${comparisonLabel}` : `New sales vs. ${comparisonLabel}`;
+  const change = ((current - previous) / previous) * 100;
+  const direction = change > 0 ? "up" : change < 0 ? "down" : "unchanged";
+  return `${Math.abs(change).toFixed(1)}% ${direction} vs. ${comparisonLabel}`;
+}
+
+function renderReports(current, previous, label, comparisonLabel) {
+  const comparison = percentChange(current.revenue, previous.revenue, comparisonLabel);
+  const revenueLabel = label === "Today" ? "Today's" : label;
+  document.getElementById("reportCards").innerHTML = `
+    <article class="report-card">
+      <span>${revenueLabel} Revenue</span>
+      <strong>${formatCurrency(current.revenue)}</strong>
+      <small>${comparison}</small>
+    </article>
+    <article class="report-card">
+      <span>Cash</span>
+      <strong>${formatCurrency(current.cash.revenue)}</strong>
+      <small>${current.cash.count} settled bill${current.cash.count !== 1 ? "s" : ""}</small>
+    </article>
+    <article class="report-card">
+      <span>UPI</span>
+      <strong>${formatCurrency(current.upi.revenue)}</strong>
+      <small>${current.upi.count} settled bill${current.upi.count !== 1 ? "s" : ""}</small>
+    </article>
+    <article class="report-card">
+      <span>Total Settled Bills</span>
+      <strong>${current.count}</strong>
+      <small>${label}</small>
+    </article>`;
+  const rows = [...current.bestsellers.values()].sort((a, b) => b.qty - a.qty || b.revenue - a.revenue).slice(0, 5);
+  document.getElementById("bestsellersBody").innerHTML = rows.length
+    ? rows.map(item => `<tr><td>${escapeHtml(item.name)}</td><td>${item.qty}</td><td>${formatCurrency(item.revenue)}</td></tr>`).join("")
+    : `<tr><td colspan="3" class="empty-state">No settled item sales for this range.</td></tr>`;
+}
+
+function escapeHtml(value = "") {
+  return String(value).replace(/[&<>"']/g, character => ({
+    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+  })[character]);
+}
+
+async function loadReports() {
+  if (!reportsActive || loading) return;
+  loading = true;
+  const message = document.getElementById("reportsMessage");
+  const refreshButton = document.getElementById("refreshReportsBtn");
+  const rangeSelect = document.getElementById("reportRange");
+  refreshButton.disabled = true;
+  rangeSelect.disabled = true;
+  message.textContent = "Loading report…";
+  const { start, end, compareStart, compareEnd, label } = getPeriods(
+    rangeSelect.value
+  );
+  const queryStart = compareStart < start ? compareStart : start;
+  try {
+    const ordersQuery = query(
+      collection(db, "orders_history"),
+      where("settledAt", ">=", Timestamp.fromDate(queryStart)),
+      where("settledAt", "<", Timestamp.fromDate(end))
+    );
+    const snapshot = await getDocs(ordersQuery);
+    const orders = snapshot.docs.map(orderDoc => orderDoc.data());
+    const currentOrders = orders.filter(order => inRange(toDate(order.settledAt), start, end));
+    const previousOrders = orders.filter(order => inRange(toDate(order.settledAt), compareStart, compareEnd));
+    renderReports(
+      summarize(currentOrders), summarize(previousOrders), label,
+      label === "Today" ? "same day last week" : "previous period"
+    );
+    message.textContent = `${currentOrders.length} settled bill${currentOrders.length !== 1 ? "s" : ""} loaded.`;
+  } catch (error) {
+    console.error("Could not load sales reports.", error);
+    message.textContent = `Could not load reports: ${error.message}`;
+  } finally {
+    loading = false;
+    refreshButton.disabled = false;
+    rangeSelect.disabled = false;
+  }
+}
+
+document.addEventListener("dashboard:view", event => {
+  if (reportsActive && event.detail === "reportsView") loadReports();
+});
+document.getElementById("refreshReportsBtn").addEventListener("click", loadReports);
+document.getElementById("reportRange").addEventListener("change", loadReports);
+
+export function startReports() {
+  reportsActive = true;
+}
+
+export function stopReports() {
+  reportsActive = false;
+}

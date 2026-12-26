@@ -25,7 +25,7 @@
 .brand h1 { font-size: 1.15rem; }
 .live-dot { width: 9px; height: 9px; background: var(--success); border-radius: 50%; display: inline-block; }
 
-.dash-tabs { display: flex; gap: 8px; }
+.dash-tabs { display: flex; flex-wrap: wrap; gap: 8px; }
 .dash-tab {
   border: none; background: transparent; padding: 8px 14px; border-radius: 8px;
   font-weight: 600; cursor: pointer; color: var(--muted);
@@ -81,3 +81,66 @@
 .settle-body { display: grid; gap: 10px; }
 .grand-total-display { font-size: 1.2rem; padding: 10px; background: #f3f4f6; border-radius: 8px; text-align: center; }
 .payment-options { display: flex; gap: 18px; margin-bottom: 6px; }
+
+.section-heading { display: flex; justify-content: space-between; align-items: center; gap: 16px; margin-bottom: 16px; }
+.section-heading h2 { font-size: 1.25rem; margin-bottom: 4px; }
+.section-heading p, .menu-form label span { color: var(--muted); font-size: 0.83rem; }
+.menu-manager-layout { display: grid; grid-template-columns: minmax(270px, 360px) minmax(0, 1fr); gap: 18px; align-items: start; }
+.menu-form, .menu-items-wrap, .report-table-wrap {
+  background: var(--surface); border-radius: var(--radius); padding: 18px;
+  box-shadow: var(--shadow); border: 1px solid var(--border);
+}
+.menu-form { display: grid; gap: 8px; }
+.menu-form h3 { margin-bottom: 4px; }
+.menu-form label { font-size: 0.86rem; font-weight: 600; }
+.form-actions { display: flex; gap: 8px; margin-top: 6px; }
+.menu-items-wrap, .report-table-wrap { overflow-x: auto; }
+.menu-items-table, .report-table { width: 100%; border-collapse: collapse; font-size: 0.88rem; }
+.menu-items-table th, .menu-items-table td, .report-table th, .report-table td {
+  padding: 11px 10px; text-align: left; vertical-align: middle; border-bottom: 1px solid var(--border);
+}
+.menu-items-table th, .report-table th { background: #f9fafb; color: var(--muted); font-size: 0.78rem; text-transform: uppercase; }
+.menu-items-table td small { display: block; color: var(--muted); margin-top: 3px; max-width: 240px; }
+.menu-row-actions { white-space: nowrap; }
+.availability-toggle { border: 0; border-radius: 99px; padding: 7px 10px; cursor: pointer; font-weight: 700; color: #065f46; background: #d1fae5; }
+.availability-toggle.unavailable { color: #991b1b; background: #fee2e2; }
+.form-message { min-height: 1.35em; margin: 0 0 8px; color: var(--muted); font-size: 0.88rem; }
+.report-controls { display: flex; align-items: center; gap: 8px; }
+.report-controls label { font-size: 0.85rem; font-weight: 600; }
+.report-controls select { min-width: 140px; }
+.report-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; margin-bottom: 18px; }
+.report-card { display: grid; gap: 7px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 17px; box-shadow: var(--shadow); }
+.report-card span { color: var(--muted); font-size: 0.86rem; }
+.report-card strong { font-size: 1.45rem; }
+.report-card small { color: var(--muted); }
+.report-table-wrap h3 { margin-bottom: 10px; }
+.print-only { display: none; }
+.print-actions { display: flex; gap: 8px; margin-top: 10px; }
+.print-actions .btn { flex: 1; }
+
+@media (max-width: 900px) {
+  .menu-manager-layout { grid-template-columns: 1fr; }
+}
+@media (max-width: 760px) {
+  .section-heading { align-items: flex-start; flex-direction: column; }
+  .report-controls { flex-wrap: wrap; }
+  .menu-items-table { min-width: 650px; }
+}
+
+@media print {
+  @page { margin: 0; size: auto; }
+  html, body { width: 100%; margin: 0 !important; padding: 0 !important; background: #fff !important; }
+  body * { visibility: hidden !important; }
+  #printSlip, #printSlip * { visibility: visible !important; }
+  #printSlip {
+    display: block !important; position: absolute; inset: 0 auto auto 0;
+    width: 100%; max-width: 72mm; margin: 0; padding: 3mm;
+    color: #000; background: #fff;
+  }
+  .thermal-slip { width: 100%; font: 10pt/1.35 "Courier New", monospace; }
+  .thermal-slip h1 { font-size: 12pt; text-align: center; margin: 0 0 4px; }
+  .thermal-slip > p { margin: 3px 0; text-align: center; }
+  .print-divider { border-top: 1px dashed #000; margin: 7px 0; }
+  .print-item { display: flex; justify-content: space-between; gap: 8px; margin: 4px 0; }
+  .print-total { font-size: 11pt; }
+}

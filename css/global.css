@@ -27,10 +27,12 @@ body { font-family: system-ui, -apple-system, sans-serif; background: var(--bg);
 .btn-success { background: var(--success); color: #fff; }
 .btn-danger { background: var(--danger); color: #fff; }
 
-input[type="text"], input[type="tel"], select {
+input[type="text"], input[type="tel"], input[type="number"], input[type="email"], input[type="password"], select, textarea {
   width: 100%; padding: 10px 12px; border: 1px solid var(--border);
   border-radius: 8px; font-size: 0.95rem; background: #fff;
 }
+textarea { resize: vertical; font: inherit; }
+button:disabled { opacity: 0.55; cursor: not-allowed; }
 
 .modal-backdrop {
   position: fixed; inset: 0; background: rgba(0,0,0,0.45);

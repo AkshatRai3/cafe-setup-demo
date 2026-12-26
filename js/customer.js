@@ -1,130 +1,262 @@
 import { db } from "./firebase-config.js";
 import { MENU_ITEMS } from "./menu-data.js";
-import { doc, getDoc, setDoc, onSnapshot, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+import {
+  collection, doc, getDoc, onSnapshot, serverTimestamp, setDoc
+} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
 const params = new URLSearchParams(window.location.search);
-const tableNum = parseInt(params.get("table")) || 1;
+const tableNum = parseInt(params.get("table"), 10) || 1;
 const tableRef = doc(db, "tables", `table_${tableNum}`);
 
 let activeCategory = "All";
 let cart = {};
+let menuItems = MENU_ITEMS.map(item => ({ ...item, available: true, variants: [], addons: [] }));
 let liveTableData = { items: [], total: 0 };
+let customizingItemId = null;
+
+function escapeHtml(value = "") {
+  return String(value).replace(/[&<>"']/g, character => ({
+    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+  })[character]);
+}
 
 document.getElementById("tableBadge").textContent = `Table ${tableNum}`;
 document.getElementById("billTableTitle").textContent = `Table ${tableNum}`;
 
-function showToast(msg) {
-  const t = document.getElementById("toast");
-  t.textContent = msg;
-  t.classList.remove("hidden");
-  setTimeout(() => t.classList.add("hidden"), 2500);
+function showToast(message) {
+  const toast = document.getElementById("toast");
+  toast.textContent = message;
+  toast.classList.remove("hidden");
+  setTimeout(() => toast.classList.add("hidden"), 2500);
 }
-console.log("customer.js loaded");
+
+function renderCategories() {
+  const tabs = document.getElementById("categoryTabs");
+  const categories = [...new Set(menuItems.map(item => item.category).filter(Boolean))];
+  if (activeCategory !== "All" && !categories.includes(activeCategory)) activeCategory = "All";
+  tabs.innerHTML = ["All", ...categories].map(category => `
+    <button class="tab ${category === activeCategory ? "active" : ""}" data-cat="${escapeHtml(category)}">
+      ${escapeHtml(category)}
+    </button>`).join("");
+}
+
 function renderMenu() {
+  renderCategories();
   const grid = document.getElementById("menuGrid");
-  const filtered = activeCategory === "All" ? MENU_ITEMS : MENU_ITEMS.filter(i => i.category === activeCategory);
+  const filtered = activeCategory === "All"
+    ? menuItems
+    : menuItems.filter(item => item.category === activeCategory);
+  if (!filtered.length) {
+    grid.innerHTML = `<p class="empty-state">No menu items are available right now.</p>`;
+    return;
+  }
   grid.innerHTML = filtered.map(item => {
-    const qty = cart[item.id] || 0;
+    const qty = Object.values(cart).filter(entry => entry.id === item.id).reduce((sum, entry) => sum + entry.qty, 0);
+    const soldOut = item.available === false;
     return `
-      <div class="menu-card">
+      <article class="menu-card ${soldOut ? "sold-out" : ""}">
         <div class="menu-info">
-          <h3>${item.name}</h3>
-          <p>${item.desc}</p>
-          <span class="price">₹${item.price}</span>
+          <h3>${escapeHtml(item.name)} ${soldOut ? `<span class="sold-out-badge">Sold Out</span>` : ""}</h3>
+          <p>${escapeHtml(item.desc || "")}</p>
+          <span class="price">₹${Number(item.price) || 0}</span>
         </div>
         <div class="qty-control">
-          ${qty > 0 ? `<button class="qty-btn" onclick="updateCart('${item.id}', -1)">-</button><span>${qty}</span>` : ""}
-          <button class="qty-btn" onclick="updateCart('${item.id}', 1)">+</button>
+          ${qty > 0 ? `<button class="qty-btn" data-remove="${encodeURIComponent(item.id)}" aria-label="Remove one ${escapeHtml(item.name)}">-</button><span>${qty}</span>` : ""}
+          <button class="qty-btn" data-add="${encodeURIComponent(item.id)}" ${soldOut ? "disabled" : ""}>
+            ${soldOut ? "Sold Out" : "+"}
+          </button>
         </div>
-      </div>`;
+      </article>`;
   }).join("");
 }
 
-window.updateCart = (id, delta) => {
-  cart[id] = (cart[id] || 0) + delta;
-  if (cart[id] <= 0) delete cart[id];
-  renderMenu();
-  updateCartBar();
-};
+function getCartCount() {
+  return Object.values(cart).reduce((sum, entry) => sum + entry.qty, 0);
+}
 
 function updateCartBar() {
-  const entries = Object.entries(cart);
-  const count = entries.reduce((s, [, q]) => s + q, 0);
-  const subtotal = entries.reduce((s, [id, q]) => s + MENU_ITEMS.find(m => m.id === id).price * q, 0);
+  const entries = Object.values(cart);
+  const count = getCartCount();
+  const subtotal = entries.reduce((sum, entry) => sum + entry.price * entry.qty, 0);
   document.getElementById("cartCount").textContent = `${count} item${count !== 1 ? "s" : ""}`;
   document.getElementById("cartSubtotal").textContent = `₹${subtotal}`;
   document.getElementById("cartBar").classList.toggle("hidden", count === 0);
 }
 
-document.querySelectorAll("#categoryTabs .tab").forEach(btn => {
-  btn.addEventListener("click", () => {
-    document.querySelector("#categoryTabs .active").classList.remove("active");
-    btn.classList.add("active");
-    activeCategory = btn.dataset.cat;
-    renderMenu();
-  });
+function decrementItem(id) {
+  const key = Object.keys(cart).find(cartKey => cart[cartKey].id === id);
+  if (!key) return;
+  cart[key].qty -= 1;
+  if (cart[key].qty <= 0) delete cart[key];
+  renderMenu();
+  updateCartBar();
+}
+
+function addToCart(item, variant, addons) {
+  const addonNames = addons.map(addon => addon.name);
+  const modifiers = [variant?.label, ...addonNames].filter(Boolean).join(", ");
+  const price = (Number(item.price) || 0)
+    + (Number(variant?.extraPrice) || 0)
+    + addons.reduce((sum, addon) => sum + (Number(addon.price) || 0), 0);
+  const name = modifiers ? `${item.name} — ${modifiers}` : item.name;
+  const key = JSON.stringify([item.id, name, price]);
+  if (cart[key]) cart[key].qty += 1;
+  else cart[key] = {
+    id: item.id, name, price, qty: 1, addedBy: "customer",
+    modifiers, variant: variant?.label || "", addons: addonNames
+  };
+  renderMenu();
+  updateCartBar();
+}
+
+function openCustomize(item) {
+  customizingItemId = item.id;
+  const modal = document.getElementById("customizeModal");
+  const options = document.getElementById("customizeOptions");
+  document.getElementById("customizeTitle").textContent = `Customize ${item.name}`;
+  let html = "";
+  if (item.variants?.length) {
+    html += `<fieldset class="customize-options"><legend>Choose a size</legend>`;
+    html += item.variants.map((variant, index) => `
+      <label class="customize-option">
+        <input type="radio" name="itemVariant" value="${index}" ${index === 0 ? "checked" : ""} />
+        <span>${escapeHtml(variant.label)} (+₹${Number(variant.extraPrice) || 0})</span>
+      </label>`).join("");
+    html += `</fieldset>`;
+  }
+  if (item.addons?.length) {
+    html += `<fieldset class="customize-options"><legend>Add-ons (optional)</legend>`;
+    html += item.addons.map((addon, index) => `
+      <label class="customize-option">
+        <input type="checkbox" name="itemAddon" value="${index}" />
+        <span>${escapeHtml(addon.name)} (+₹${Number(addon.price) || 0})</span>
+      </label>`).join("");
+    html += `</fieldset>`;
+  }
+  options.innerHTML = html;
+  modal.classList.remove("hidden");
+}
+
+document.getElementById("categoryTabs").addEventListener("click", event => {
+  const button = event.target.closest("[data-cat]");
+  if (!button) return;
+  activeCategory = button.dataset.cat;
+  renderMenu();
+});
+
+document.getElementById("menuGrid").addEventListener("click", event => {
+  const removeButton = event.target.closest("[data-remove]");
+  if (removeButton) {
+    decrementItem(decodeURIComponent(removeButton.dataset.remove));
+    return;
+  }
+  const addButton = event.target.closest("[data-add]");
+  if (!addButton || addButton.disabled) return;
+  const id = decodeURIComponent(addButton.dataset.add);
+  const item = menuItems.find(menuItem => menuItem.id === id);
+  if (!item || item.available === false) return;
+  if (item.variants?.length || item.addons?.length) openCustomize(item);
+  else addToCart(item, null, []);
+});
+
+document.getElementById("confirmCustomizeBtn").addEventListener("click", () => {
+  const item = menuItems.find(menuItem => menuItem.id === customizingItemId);
+  if (!item || item.available === false) {
+    document.getElementById("customizeModal").classList.add("hidden");
+    showToast("This item is no longer available.");
+    return;
+  }
+  const variantInput = document.querySelector("input[name='itemVariant']:checked");
+  const variant = variantInput ? item.variants[Number(variantInput.value)] : null;
+  const addons = [...document.querySelectorAll("input[name='itemAddon']:checked")]
+    .map(input => item.addons[Number(input.value)]).filter(Boolean);
+  addToCart(item, variant, addons);
+  document.getElementById("customizeModal").classList.add("hidden");
 });
 
 document.getElementById("openOrderModalBtn").addEventListener("click", () => {
-  const list = document.getElementById("orderReviewList");
-  let total = 0;
-  list.innerHTML = Object.entries(cart).map(([id, qty]) => {
-    const item = MENU_ITEMS.find(m => m.id === id);
-    const sub = item.price * qty;
-    total += sub;
-    return `<div class="bill-row"><span>${item.name} × ${qty}</span><strong>₹${sub}</strong></div>`;
-  }).join("");
+  const entries = Object.values(cart);
+  const total = entries.reduce((sum, item) => sum + item.price * item.qty, 0);
+  document.getElementById("orderReviewList").innerHTML = entries.map(item => `
+    <div class="bill-row"><span>${escapeHtml(item.name)} × ${item.qty}</span><strong>₹${item.price * item.qty}</strong></div>
+  `).join("");
   document.getElementById("orderModalTotal").textContent = `₹${total}`;
-  document.getElementById("customerInfoBox").classList.toggle("hidden", liveTableData.items.length > 0);
+  document.getElementById("customerInfoBox").classList.toggle("hidden", (liveTableData.items || []).length > 0);
   document.getElementById("orderModal").classList.remove("hidden");
 });
 
-document.getElementById("placeOrderBtn").addEventListener("click", async () => {
-  const snap = await getDoc(tableRef);
-  const existing = snap.exists() ? snap.data() : { items: [], customerName: "", customerPhone: "" };
-  const merged = [...(existing.items || [])];
+document.getElementById("placeOrderBtn").addEventListener("click", async event => {
+  const button = event.currentTarget;
+  if (!Object.keys(cart).length) return;
+  button.disabled = true;
+  try {
+    const unavailableItem = Object.values(cart).find(entry => {
+      const currentItem = menuItems.find(menuItem => menuItem.id === entry.id);
+      return !currentItem || currentItem.available === false;
+    });
+    if (unavailableItem) {
+      showToast(`${unavailableItem.name} is sold out. Remove it before ordering.`);
+      return;
+    }
 
-  Object.entries(cart).forEach(([id, qty]) => {
-    const menuItem = MENU_ITEMS.find(m => m.id === id);
-    const idx = merged.findIndex(i => i.id === id && i.addedBy === "customer");
-    if (idx > -1) merged[idx].qty += qty;
-    else merged.push({ id, name: menuItem.name, price: menuItem.price, qty, addedBy: "customer" });
-  });
+    const snap = await getDoc(tableRef);
+    const existing = snap.exists() ? snap.data() : { items: [], customerName: "", customerPhone: "" };
+    const merged = [...(existing.items || [])];
+    Object.values(cart).forEach(entry => {
+      const idx = merged.findIndex(item =>
+        item.id === entry.id && item.name === entry.name && Number(item.price) === entry.price
+      );
+      if (idx > -1) merged[idx].qty += entry.qty;
+      else merged.push({ ...entry });
+    });
 
-  const total = merged.reduce((s, i) => s + i.price * i.qty, 0);
-  const nameInput = document.getElementById("custName").value.trim();
-  const phoneInput = document.getElementById("custPhone").value.trim();
-
-  await setDoc(tableRef, {
-    tableNumber: tableNum,
-    status: "occupied",
-    updatedAt: serverTimestamp(),
-    customerName: existing.customerName || nameInput,
-    customerPhone: existing.customerPhone || phoneInput,
-    items: merged,
-    total
-  });
-
-  cart = {};
-  updateCartBar();
-  renderMenu();
-  document.getElementById("orderModal").classList.add("hidden");
-  showToast("Order sent to kitchen!");
+    const total = merged.reduce((sum, item) => sum + item.price * item.qty, 0);
+    const nameInput = document.getElementById("custName").value.trim();
+    const phoneInput = document.getElementById("custPhone").value.trim();
+    await setDoc(tableRef, {
+      tableNumber: tableNum, status: "occupied", updatedAt: serverTimestamp(),
+      customerName: existing.customerName || nameInput,
+      customerPhone: existing.customerPhone || phoneInput,
+      items: merged, total
+    });
+    cart = {};
+    updateCartBar();
+    renderMenu();
+    document.getElementById("orderModal").classList.add("hidden");
+    showToast("Order sent to kitchen!");
+  } catch (error) {
+    console.error("Could not place order.", error);
+    showToast(`Could not place order: ${error.message}`);
+  } finally {
+    button.disabled = false;
+  }
 });
 
-// Live Bill Sync
-onSnapshot(tableRef, (snap) => {
+onSnapshot(collection(db, "menu"), snapshot => {
+  menuItems = snapshot.empty
+    ? MENU_ITEMS.map(item => ({ ...item, available: true, variants: [], addons: [] }))
+    : snapshot.docs.map(menuDoc => ({ id: menuDoc.id, ...menuDoc.data() }));
+  menuItems.sort((a, b) => a.name.localeCompare(b.name));
+  renderMenu();
+}, error => {
+  console.error("Live menu listener failed.", error);
+  menuItems = MENU_ITEMS.map(item => ({ ...item, available: true, variants: [], addons: [] }));
+  renderMenu();
+  showToast("Live menu unavailable; showing the starter menu.");
+});
+
+onSnapshot(tableRef, snap => {
   liveTableData = snap.exists() ? snap.data() : { items: [], total: 0 };
   document.getElementById("billTotalBadge").textContent = `₹${liveTableData.total || 0}`;
   document.getElementById("liveBillTotal").textContent = `₹${liveTableData.total || 0}`;
   const list = document.getElementById("liveBillList");
-  if (!liveTableData.items || liveTableData.items.length === 0) {
+  if (!liveTableData.items?.length) {
     list.innerHTML = `<p class="empty-state">No items ordered yet.</p>`;
   } else {
-    list.innerHTML = liveTableData.items.map(i => `
+    list.innerHTML = liveTableData.items.map(item => `
       <div class="bill-row">
-        <span>${i.name} × ${i.qty} <span class="source-tag">${i.addedBy}</span></span>
-        <strong>₹${i.price * i.qty}</strong>
+        <span>${escapeHtml(item.name)} × ${item.qty} <span class="source-tag">${escapeHtml(item.addedBy || "")}</span></span>
+        <strong>₹${item.price * item.qty}</strong>
       </div>`).join("");
   }
 });
@@ -132,8 +264,8 @@ onSnapshot(tableRef, (snap) => {
 document.getElementById("openBillBtn").addEventListener("click", () => {
   document.getElementById("billModal").classList.remove("hidden");
 });
-document.querySelectorAll("[data-close]").forEach(btn => {
-  btn.addEventListener("click", () => document.getElementById(btn.dataset.close).classList.add("hidden"));
+document.querySelectorAll("[data-close]").forEach(button => {
+  button.addEventListener("click", () => document.getElementById(button.dataset.close).classList.add("hidden"));
 });
 
 renderMenu();

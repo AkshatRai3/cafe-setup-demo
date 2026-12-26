@@ -22,6 +22,8 @@
   background: var(--surface); border-radius: var(--radius); padding: 14px;
   display: flex; justify-content: space-between; align-items: center; box-shadow: var(--shadow);
 }
+.menu-card.sold-out { opacity: 0.58; }
+.sold-out-badge { display: inline-block; margin-left: 6px; padding: 3px 7px; border-radius: 99px; background: #fee2e2; color: #991b1b; font-size: 0.68rem; vertical-align: middle; }
 .menu-info h3 { font-size: 1rem; margin-bottom: 4px; }
 .menu-info p { font-size: 0.82rem; color: var(--muted); margin-bottom: 6px; }
 .price { font-weight: 700; font-size: 0.95rem; }
@@ -46,3 +48,9 @@
 
 .customer-info-box { margin-top: 14px; display: grid; gap: 8px; padding-top: 12px; border-top: 1px solid var(--border); }
 .hint { font-size: 0.8rem; color: var(--muted); }
+
+.customize-options { border: 0; border-top: 1px solid var(--border); padding: 12px 0 4px; display: grid; gap: 10px; }
+.customize-options legend { padding-right: 8px; font-weight: 700; }
+.customize-option { display: flex; align-items: center; gap: 10px; padding: 8px; border-radius: 8px; background: #f9fafb; }
+.customize-option input { width: auto; }
+.customize-modal { max-width: 420px; }

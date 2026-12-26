@@ -10,6 +10,8 @@ import {
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { startDashboard, stopDashboard } from "./dashboard.js";
 import { startReminders, stopReminders } from "./reminders.js";
+import { startMenuManager, stopMenuManager } from "./menu-manager.js";
+import { startReports, stopReports } from "./reports.js";
 
 const ADMIN_EMAILS = new Set(["akshatrai313@gmail.com"]);
 const signInScreen = document.getElementById("adminSignIn");
@@ -32,6 +34,8 @@ function stopDashboardData() {
   if (!dashboardStarted) return;
   stopDashboard();
   stopReminders();
+  stopMenuManager();
+  stopReports();
   dashboardStarted = false;
 }
 
@@ -136,8 +140,10 @@ onAuthStateChanged(auth, async (user) => {
   authMessage.textContent = "";
 
   if (!dashboardStarted) {
+    startMenuManager();
     startDashboard();
     startReminders();
+    startReports();
     dashboardStarted = true;
   }
 });

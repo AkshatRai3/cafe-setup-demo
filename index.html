@@ -74,6 +74,20 @@
     </div>
   </div>
 
+  <div class="modal-backdrop hidden" id="customizeModal">
+    <div class="modal customize-modal">
+      <div class="modal-header">
+        <h2 id="customizeTitle">Customize Item</h2>
+        <button class="close-btn" data-close="customizeModal">&times;</button>
+      </div>
+      <div id="customizeOptions"></div>
+      <div class="modal-footer">
+        <button class="btn btn-outline" data-close="customizeModal">Cancel</button>
+        <button class="btn btn-primary" id="confirmCustomizeBtn">Add to Cart</button>
+      </div>
+    </div>
+  </div>
+
   <div class="toast hidden" id="toast"></div>
 
   <script type="module" src="js/customer.js"></script>

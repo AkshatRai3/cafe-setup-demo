@@ -1,5 +1,6 @@
 import { db } from "./firebase-config.js";
 import { MENU_ITEMS } from "./menu-data.js";
+import { subscribeMenu } from "./menu-manager.js";
 import {
   collection, doc, getDoc, setDoc, addDoc, onSnapshot, serverTimestamp, increment
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
@@ -10,6 +11,41 @@ let selectedTable = null;
 let soundOn = true;
 let initialLoad = true;
 let stopTableListener = null;
+let stopMenuSubscription = null;
+let menuItems = MENU_ITEMS.map(item => ({ ...item, available: true }));
+
+function escapeHtml(value = "") {
+  return String(value).replace(/[&<>"']/g, character => ({
+    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+  })[character]);
+}
+
+function printSlip(kind, data) {
+  const timestamp = new Date().toLocaleString();
+  const lines = (data.items || []).map(item => `
+    <div class="print-item">
+      <span>${escapeHtml(item.name)} × ${item.qty}</span>
+      ${kind === "bill" ? `<strong>₹${Number(item.price) * Number(item.qty)}</strong>` : ""}
+    </div>`).join("");
+  const total = Number(data.total) || 0;
+  document.getElementById("printSlip").innerHTML = `
+    <article class="thermal-slip">
+      <h1>Brew &amp; Bite Cafe</h1>
+      <p>${kind === "kot" ? "KITCHEN ORDER TICKET" : "CUSTOMER BILL"}</p>
+      <div class="print-divider"></div>
+      <p>Table: ${selectedTable}</p>
+      <p>${escapeHtml(timestamp)}</p>
+      <div class="print-divider"></div>
+      ${lines || "<p>No items</p>"}
+      ${kind === "bill" ? `
+        <div class="print-divider"></div>
+        <div class="print-item print-total"><strong>Grand Total</strong><strong>₹${total}</strong></div>
+        <p>Payment: UNPAID — Awaiting settlement</p>` : ""}
+      <div class="print-divider"></div>
+      <p>Thank you!</p>
+    </article>`;
+  window.print();
+}
 
 function playChime() {
   if (!soundOn) return;
@@ -28,6 +64,7 @@ document.querySelectorAll(".dash-tab").forEach(tab => {
     tab.classList.add("active");
     document.querySelectorAll(".dash-view").forEach(v => v.classList.add("hidden"));
     document.getElementById(tab.dataset.view).classList.remove("hidden");
+    document.dispatchEvent(new CustomEvent("dashboard:view", { detail: tab.dataset.view }));
   });
 });
 
@@ -64,18 +101,21 @@ function renderOrderPanel() {
   const panel = document.getElementById("orderPanel");
   if (!selectedTable) return;
   const data = tablesState[`table_${selectedTable}`] || { items: [], total: 0, customerName: "", customerPhone: "" };
-  const menuOptions = MENU_ITEMS.map(m => `<option value="${m.id}">${m.name} (₹${m.price})</option>`).join("");
+  const availableMenu = menuItems.filter(item => item.available !== false);
+  const menuOptions = availableMenu.map(item =>
+    `<option value="${escapeHtml(item.id)}">${escapeHtml(item.name)} (₹${item.price})</option>`
+  ).join("");
 
   panel.innerHTML = `
     <div class="panel-header">
       <h2>Table ${selectedTable}</h2>
-      <span class="status-label">${data.customerName || "Walk-in"}</span>
+      <span class="status-label">${escapeHtml(data.customerName || "Walk-in")}</span>
     </div>
     <div class="panel-items">
       ${data.items && data.items.length
         ? data.items.map((i, idx) => `
           <div class="panel-item">
-            <span>${i.name} × ${i.qty} <span class="source-tag">${i.addedBy}</span></span>
+            <span>${escapeHtml(i.name)} × ${i.qty} <span class="source-tag">${escapeHtml(i.addedBy || "")}</span></span>
             <span>
               <strong>₹${i.price * i.qty}</strong>
               <button class="btn btn-outline btn-sm" onclick="removeItem(${idx})">&times;</button>
@@ -84,18 +124,25 @@ function renderOrderPanel() {
         : `<p class="empty-state">No items yet.</p>`}
     </div>
     <div class="manual-add">
-      <select id="manualItemSelect">${menuOptions}</select>
-      <button class="btn btn-primary btn-sm" onclick="addManualItem()">+ Add</button>
+      <select id="manualItemSelect" ${!availableMenu.length ? "disabled" : ""}>${menuOptions}</select>
+      <button class="btn btn-primary btn-sm" ${!availableMenu.length ? "disabled" : ""} onclick="addManualItem()">+ Add</button>
     </div>
     <div class="panel-total"><span>Total</span><span>₹${data.total || 0}</span></div>
     <button class="btn btn-success" style="width:100%" ${!data.items?.length ? "disabled" : ""} onclick="openSettleModal()">
       Settle & Clear Table
     </button>`;
+  panel.insertAdjacentHTML("beforeend", `
+    <div class="print-actions">
+      <button class="btn btn-outline" ${!data.items?.length ? "disabled" : ""} onclick="printTableKOT()">Print KOT</button>
+      <button class="btn btn-outline" ${!data.items?.length ? "disabled" : ""} onclick="printTableBill()">Print Bill</button>
+    </div>`);
 }
 
 window.addManualItem = async () => {
-  const id = document.getElementById("manualItemSelect").value;
-  const menuItem = MENU_ITEMS.find(m => m.id === id);
+  const select = document.getElementById("manualItemSelect");
+  const id = select.value;
+  const menuItem = menuItems.find(m => m.id === id) || MENU_ITEMS.find(m => m.id === id);
+  if (!menuItem || menuItem.available === false) return;
   const ref = doc(db, "tables", `table_${selectedTable}`);
   const data = tablesState[`table_${selectedTable}`] || { items: [], customerName: "", customerPhone: "" };
   const items = [...(data.items || [])];
@@ -108,6 +155,16 @@ window.addManualItem = async () => {
     customerName: data.customerName || "", customerPhone: data.customerPhone || "",
     items, total: items.reduce((s, i) => s + i.price * i.qty, 0)
   });
+};
+
+window.printTableKOT = () => {
+  const data = tablesState[`table_${selectedTable}`];
+  if (data?.items?.length) printSlip("kot", data);
+};
+
+window.printTableBill = () => {
+  const data = tablesState[`table_${selectedTable}`];
+  if (data?.items?.length) printSlip("bill", data);
 };
 
 window.removeItem = async (idx) => {
@@ -163,6 +220,10 @@ document.querySelectorAll("[data-close]").forEach(btn => {
 
 export function startDashboard() {
   stopDashboard();
+  stopMenuSubscription = subscribeMenu(items => {
+    menuItems = items.length ? items : MENU_ITEMS.map(item => ({ ...item, available: true }));
+    if (selectedTable) renderOrderPanel();
+  });
   stopTableListener = onSnapshot(collection(db, "tables"), (snapshot) => {
     let pulsedId = null;
     snapshot.docChanges().forEach(change => {
@@ -181,4 +242,6 @@ export function startDashboard() {
 export function stopDashboard() {
   stopTableListener?.();
   stopTableListener = null;
+  stopMenuSubscription?.();
+  stopMenuSubscription = null;
 }
