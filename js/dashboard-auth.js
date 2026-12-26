@@ -1,8 +1,9 @@
 import { auth } from "./firebase-config.js";
 import {
   GoogleAuthProvider,
+  getRedirectResult,
   onAuthStateChanged,
-  signInWithPopup,
+  signInWithRedirect,
   signOut
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { startDashboard, stopDashboard } from "./dashboard.js";
@@ -29,17 +30,19 @@ function stopDashboardData() {
   dashboardStarted = false;
 }
 
-signInButton.addEventListener("click", async () => {
+signInButton.addEventListener("click", () => {
   signInButton.disabled = true;
-  showSignIn("Opening Google sign-in…");
-  try {
-    await signInWithPopup(auth, new GoogleAuthProvider());
-  } catch (error) {
+  showSignIn("Redirecting to Google sign-in…");
+  signInWithRedirect(auth, new GoogleAuthProvider()).catch((error) => {
     console.error("Google sign-in failed.", error);
     showSignIn(`Sign-in failed: ${error.message}`);
-  } finally {
     signInButton.disabled = false;
-  }
+  });
+});
+
+getRedirectResult(auth).catch((error) => {
+  console.error("Google redirect sign-in failed.", error);
+  showSignIn(`Sign-in failed: ${error.message}`);
 });
 
 signOutButton.addEventListener("click", async () => {
