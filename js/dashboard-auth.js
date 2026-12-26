@@ -15,6 +15,7 @@ const dashboardPortal = document.getElementById("dashboardPortal");
 const signInButton = document.getElementById("googleSignInBtn");
 const signOutButton = document.getElementById("signOutBtn");
 const authMessage = document.getElementById("authMessage");
+const redirectPendingKey = "dashboardGoogleRedirectPending";
 let dashboardStarted = false;
 
 function showSignIn(message = "") {
@@ -32,18 +33,29 @@ function stopDashboardData() {
 
 signInButton.addEventListener("click", () => {
   signInButton.disabled = true;
+  sessionStorage.setItem(redirectPendingKey, "true");
   showSignIn("Redirecting to Google sign-in…");
   signInWithRedirect(auth, new GoogleAuthProvider()).catch((error) => {
+    sessionStorage.removeItem(redirectPendingKey);
     console.error("Google sign-in failed.", error);
     showSignIn(`Sign-in failed: ${error.message}`);
     signInButton.disabled = false;
   });
 });
 
-getRedirectResult(auth).catch((error) => {
-  console.error("Google redirect sign-in failed.", error);
-  showSignIn(`Sign-in failed: ${error.message}`);
-});
+getRedirectResult(auth)
+  .then((result) => {
+    const redirectWasPending = sessionStorage.getItem(redirectPendingKey) === "true";
+    sessionStorage.removeItem(redirectPendingKey);
+    if (redirectWasPending && !result?.user && !auth.currentUser) {
+      showSignIn("Google sign-in returned without an account. Please try again.");
+    }
+  })
+  .catch((error) => {
+    sessionStorage.removeItem(redirectPendingKey);
+    console.error("Google redirect sign-in failed.", error);
+    showSignIn(`Sign-in failed: ${error.message}`);
+  });
 
 signOutButton.addEventListener("click", async () => {
   signOutButton.disabled = true;
@@ -61,7 +73,8 @@ onAuthStateChanged(auth, async (user) => {
   const email = user?.email?.trim().toLowerCase();
   if (!user) {
     stopDashboardData();
-    showSignIn();
+    signInScreen.classList.remove("hidden");
+    dashboardPortal.classList.add("hidden");
     return;
   }
 
