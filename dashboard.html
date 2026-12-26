@@ -11,8 +11,16 @@
   <section id="adminSignIn" class="admin-sign-in">
     <div class="sign-in-card">
       <h1>Brew & Bite POS</h1>
-      <p>Sign in with an authorized admin Google account to continue.</p>
+      <p>Sign in with an authorized admin account to continue.</p>
       <button class="btn btn-primary" id="googleSignInBtn">Continue with Google</button>
+      <div class="auth-divider"><span>or</span></div>
+      <form id="emailSignInForm" class="email-sign-in-form">
+        <label for="loginEmail">Email</label>
+        <input id="loginEmail" type="email" autocomplete="username" required />
+        <label for="loginPassword">Password</label>
+        <input id="loginPassword" type="password" autocomplete="current-password" required />
+        <button class="btn btn-outline" id="emailSignInBtn" type="submit">Sign in with email</button>
+      </form>
       <p class="auth-message" id="authMessage" role="status" aria-live="polite"></p>
     </div>
   </section>

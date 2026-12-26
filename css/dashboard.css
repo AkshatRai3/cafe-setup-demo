@@ -10,6 +10,15 @@
 .sign-in-card h1 { font-size: 1.4rem; }
 .sign-in-card p { color: var(--muted); line-height: 1.5; }
 .auth-message { min-height: 1.25em; color: var(--danger) !important; }
+.auth-divider { display: flex; align-items: center; gap: 12px; color: var(--muted); font-size: 0.82rem; }
+.auth-divider::before, .auth-divider::after { content: ""; flex: 1; border-top: 1px solid var(--border); }
+.email-sign-in-form { display: grid; gap: 8px; }
+.email-sign-in-form label { font-size: 0.88rem; font-weight: 600; }
+.email-sign-in-form input {
+  width: 100%; padding: 10px 12px; border: 1px solid var(--border);
+  border-radius: 8px; font-size: 0.95rem; background: #fff;
+}
+.email-sign-in-form .btn { margin-top: 6px; }
 .admin-session { display: flex; align-items: center; gap: 10px; }
 .admin-session span { font-size: 0.82rem; color: var(--muted); }
 .brand { display: flex; align-items: center; gap: 10px; }

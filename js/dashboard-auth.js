@@ -3,6 +3,8 @@ import {
   GoogleAuthProvider,
   getRedirectResult,
   onAuthStateChanged,
+  signInWithEmailAndPassword,
+  signInWithPopup,
   signInWithRedirect,
   signOut
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
@@ -13,9 +15,11 @@ const ADMIN_EMAILS = new Set(["akshatrai313@gmail.com"]);
 const signInScreen = document.getElementById("adminSignIn");
 const dashboardPortal = document.getElementById("dashboardPortal");
 const signInButton = document.getElementById("googleSignInBtn");
+const emailSignInForm = document.getElementById("emailSignInForm");
+const emailSignInButton = document.getElementById("emailSignInBtn");
 const signOutButton = document.getElementById("signOutBtn");
 const authMessage = document.getElementById("authMessage");
-const redirectPendingKey = "dashboardGoogleRedirectPending";
+const googleProvider = new GoogleAuthProvider();
 let dashboardStarted = false;
 
 function showSignIn(message = "") {
@@ -31,31 +35,67 @@ function stopDashboardData() {
   dashboardStarted = false;
 }
 
-signInButton.addEventListener("click", () => {
-  signInButton.disabled = true;
-  sessionStorage.setItem(redirectPendingKey, "true");
-  showSignIn("Redirecting to Google sign-in…");
-  signInWithRedirect(auth, new GoogleAuthProvider()).catch((error) => {
-    sessionStorage.removeItem(redirectPendingKey);
-    console.error("Google sign-in failed.", error);
-    showSignIn(`Sign-in failed: ${error.message}`);
+function showAuthError(error, method) {
+  console.error(`${method} failed.`, error);
+  switch (error.code) {
+    case "auth/invalid-credential":
+    case "auth/wrong-password":
+    case "auth/user-not-found":
+      showSignIn("Incorrect email or password.");
+      break;
+    case "auth/too-many-requests":
+      showSignIn("Too many attempts. Please wait and try again.");
+      break;
+    case "auth/network-request-failed":
+      showSignIn("Network error. Check your connection and try again.");
+      break;
+    default:
+      showSignIn(`${method} failed: ${error.message}`);
+  }
+}
+
+signInButton.addEventListener("click", async () => {
+  try {
+    const popupPromise = signInWithPopup(auth, googleProvider);
+    signInButton.disabled = true;
+    showSignIn("Signing in with Google…");
+    await popupPromise;
+  } catch (error) {
+    if (error.code === "auth/popup-blocked") {
+      showSignIn("Popup blocked. Redirecting to Google…");
+      try {
+        await signInWithRedirect(auth, googleProvider);
+      } catch (redirectError) {
+        showAuthError(redirectError, "Google redirect sign-in");
+      }
+    } else {
+      showAuthError(error, "Google sign-in");
+    }
+  } finally {
     signInButton.disabled = false;
-  });
+  }
 });
 
-getRedirectResult(auth)
-  .then((result) => {
-    const redirectWasPending = sessionStorage.getItem(redirectPendingKey) === "true";
-    sessionStorage.removeItem(redirectPendingKey);
-    if (redirectWasPending && !result?.user && !auth.currentUser) {
-      showSignIn("Google sign-in returned without an account. Please try again.");
-    }
-  })
-  .catch((error) => {
-    sessionStorage.removeItem(redirectPendingKey);
-    console.error("Google redirect sign-in failed.", error);
-    showSignIn(`Sign-in failed: ${error.message}`);
-  });
+emailSignInForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const email = document.getElementById("loginEmail").value.trim();
+  const password = document.getElementById("loginPassword").value;
+  emailSignInButton.disabled = true;
+  signInButton.disabled = true;
+  showSignIn("Signing in…");
+  try {
+    await signInWithEmailAndPassword(auth, email, password);
+  } catch (error) {
+    showAuthError(error, "Email sign-in");
+  } finally {
+    emailSignInButton.disabled = false;
+    signInButton.disabled = false;
+  }
+});
+
+getRedirectResult(auth).catch((error) => {
+  showAuthError(error, "Google redirect sign-in");
+});
 
 signOutButton.addEventListener("click", async () => {
   signOutButton.disabled = true;
