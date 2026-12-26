@@ -106,13 +106,12 @@ function editItem(item) {
     categorySelect.add(new Option(item.category, item.category));
   }
   categorySelect.value = item.category;
-  document.getElementById("menuPrice").value = item.price ?? "";
   document.getElementById("menuDescription").value = item.desc || "";
-  const basePrice = Number(item.price) || 0;
-  draftVariants = Array.isArray(item.variants) ? item.variants.map(variant => ({
+  const savedVariants = Array.isArray(item.variants) ? item.variants : [];
+  draftVariants = savedVariants.length ? savedVariants.map(variant => ({
     label: variant.label,
-    price: basePrice + (Number(variant.extraPrice) || 0)
-  })) : [];
+    price: (Number(item.price) || 0) + (Number(variant.extraPrice) || 0)
+  })) : [{ label: "Regular", price: Number(item.price) || 0 }];
   draftAddons = Array.isArray(item.addons) ? item.addons.map(addon => ({ ...addon })) : [];
   renderOptionList("variant");
   renderOptionList("addon");
@@ -130,8 +129,13 @@ document.getElementById("menuItemForm").addEventListener("submit", async event =
   try {
     const id = document.getElementById("menuItemId").value;
     const existing = menuItems.find(item => item.id === id);
-    const price = Number(document.getElementById("menuPrice").value);
-    if (!Number.isFinite(price) || price < 0) throw new Error("Enter a valid non-negative base price.");
+    if (!draftVariants.length) throw new Error("Add at least one variant with its exact selling price.");
+    if (draftVariants.some(variant =>
+      !variant.label.trim() || !Number.isFinite(Number(variant.price)) || Number(variant.price) < 0
+    )) {
+      throw new Error("Every variant needs a name and a valid non-negative exact price.");
+    }
+    const price = Number(draftVariants[0].price);
     const item = {
       name: document.getElementById("menuName").value.trim(),
       category: document.getElementById("menuCategory").value,
@@ -237,7 +241,7 @@ document.getElementById("seedMenuBtn").addEventListener("click", async event => 
   try {
     await Promise.all(MENU_ITEMS.map(item => setDoc(doc(db, "menu", item.id), {
       name: item.name, category: item.category, price: item.price, desc: item.desc,
-      available: true, variants: [], addons: [], updatedAt: serverTimestamp()
+      available: true, variants: [{ label: "Regular", extraPrice: 0 }], addons: [], updatedAt: serverTimestamp()
     })));
     document.getElementById("menuMessage").textContent = "Starter menu imported.";
   } catch (error) {

@@ -10,7 +10,7 @@ const tableRef = doc(db, "tables", `table_${tableNum}`);
 
 let activeCategory = "All";
 let cart = {};
-let menuItems = MENU_ITEMS.map(item => ({ ...item, available: true, variants: [], addons: [] }));
+let menuItems = MENU_ITEMS.map(item => withDefaultVariant({ ...item, available: true, addons: [] }));
 let liveTableData = { items: [], total: 0 };
 let customizingItemId = null;
 
@@ -18,6 +18,13 @@ function escapeHtml(value = "") {
   return String(value).replace(/[&<>"']/g, character => ({
     "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
   })[character]);
+}
+
+function withDefaultVariant(item) {
+  const variants = Array.isArray(item.variants) && item.variants.length
+    ? item.variants
+    : [{ label: "Regular", extraPrice: 0 }];
+  return { ...item, variants };
 }
 
 function formatPrice(value) {
@@ -266,14 +273,14 @@ document.getElementById("placeOrderBtn").addEventListener("click", async event =
 
 onSnapshot(collection(db, "menu"), snapshot => {
   menuItems = snapshot.empty
-    ? MENU_ITEMS.map(item => ({ ...item, available: true, variants: [], addons: [] }))
-    : snapshot.docs.map(menuDoc => ({ id: menuDoc.id, ...menuDoc.data() }));
+    ? MENU_ITEMS.map(item => withDefaultVariant({ ...item, available: true, addons: [] }))
+    : snapshot.docs.map(menuDoc => withDefaultVariant({ id: menuDoc.id, ...menuDoc.data() }));
   menuItems.sort((a, b) => a.name.localeCompare(b.name));
   renderMenu();
   if (!document.getElementById("customizeModal").classList.contains("hidden")) updateCustomizeTotal();
 }, error => {
   console.error("Live menu listener failed.", error);
-  menuItems = MENU_ITEMS.map(item => ({ ...item, available: true, variants: [], addons: [] }));
+  menuItems = MENU_ITEMS.map(item => withDefaultVariant({ ...item, available: true, addons: [] }));
   renderMenu();
   showToast("Live menu unavailable; showing the starter menu.");
 });
