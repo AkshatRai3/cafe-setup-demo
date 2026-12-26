@@ -20,6 +20,11 @@ function escapeHtml(value = "") {
   })[character]);
 }
 
+function formatPrice(value) {
+  const amount = Math.round((Number(value) + Number.EPSILON) * 100) / 100;
+  return Number.isInteger(amount) ? String(amount) : amount.toFixed(2);
+}
+
 document.getElementById("tableBadge").textContent = `Table ${tableNum}`;
 document.getElementById("billTableTitle").textContent = `Table ${tableNum}`;
 
@@ -53,12 +58,20 @@ function renderMenu() {
   grid.innerHTML = filtered.map(item => {
     const qty = Object.values(cart).filter(entry => entry.id === item.id).reduce((sum, entry) => sum + entry.qty, 0);
     const soldOut = item.available === false;
+    const variants = Array.isArray(item.variants) ? item.variants : [];
+    const priceDisplay = variants.length
+      ? `<div class="variant-prices">${variants.map(variant => `
+          <span class="variant-price-chip">${escapeHtml(variant.label)} ₹${formatPrice(
+            (Number(item.price) || 0) + (Number(variant.extraPrice) || 0)
+          )}</span>`).join("")}</div>`
+      : `<span class="price">₹${formatPrice(Number(item.price) || 0)}</span>`;
     return `
       <article class="menu-card ${soldOut ? "sold-out" : ""}">
         <div class="menu-info">
           <h3>${escapeHtml(item.name)} ${soldOut ? `<span class="sold-out-badge">Sold Out</span>` : ""}</h3>
+          ${variants.length ? priceDisplay : ""}
           <p>${escapeHtml(item.desc || "")}</p>
-          <span class="price">₹${Number(item.price) || 0}</span>
+          ${variants.length ? "" : priceDisplay}
         </div>
         <div class="qty-control">
           ${qty > 0 ? `<button class="qty-btn" data-remove="${encodeURIComponent(item.id)}" aria-label="Remove one ${escapeHtml(item.name)}">-</button><span>${qty}</span>` : ""}
@@ -120,7 +133,9 @@ function openCustomize(item) {
     html += item.variants.map((variant, index) => `
       <label class="customize-option">
         <input type="radio" name="itemVariant" value="${index}" ${index === 0 ? "checked" : ""} />
-        <span>${escapeHtml(variant.label)} (+₹${Number(variant.extraPrice) || 0})</span>
+        <span>${escapeHtml(variant.label)} — ₹${formatPrice(
+          (Number(item.price) || 0) + (Number(variant.extraPrice) || 0)
+        )}</span>
       </label>`).join("");
     html += `</fieldset>`;
   }
@@ -129,13 +144,29 @@ function openCustomize(item) {
     html += item.addons.map((addon, index) => `
       <label class="customize-option">
         <input type="checkbox" name="itemAddon" value="${index}" />
-        <span>${escapeHtml(addon.name)} (+₹${Number(addon.price) || 0})</span>
+        <span>${escapeHtml(addon.name)} (+₹${formatPrice(Number(addon.price) || 0)})</span>
       </label>`).join("");
     html += `</fieldset>`;
   }
   options.innerHTML = html;
+  updateCustomizeTotal();
   modal.classList.remove("hidden");
 }
+
+function updateCustomizeTotal() {
+  const item = menuItems.find(menuItem => menuItem.id === customizingItemId);
+  if (!item) return;
+  const variantInput = document.querySelector("input[name='itemVariant']:checked");
+  const variant = variantInput ? item.variants?.[Number(variantInput.value)] : null;
+  const addons = [...document.querySelectorAll("input[name='itemAddon']:checked")]
+    .map(input => item.addons?.[Number(input.value)]).filter(Boolean);
+  const total = (Number(item.price) || 0)
+    + (Number(variant?.extraPrice) || 0)
+    + addons.reduce((sum, addon) => sum + (Number(addon.price) || 0), 0);
+  document.getElementById("confirmCustomizeBtn").textContent = `Add to Cart — ₹${formatPrice(total)}`;
+}
+
+document.getElementById("customizeOptions").addEventListener("change", updateCustomizeTotal);
 
 document.getElementById("categoryTabs").addEventListener("click", event => {
   const button = event.target.closest("[data-cat]");
@@ -239,6 +270,7 @@ onSnapshot(collection(db, "menu"), snapshot => {
     : snapshot.docs.map(menuDoc => ({ id: menuDoc.id, ...menuDoc.data() }));
   menuItems.sort((a, b) => a.name.localeCompare(b.name));
   renderMenu();
+  if (!document.getElementById("customizeModal").classList.contains("hidden")) updateCustomizeTotal();
 }, error => {
   console.error("Live menu listener failed.", error);
   menuItems = MENU_ITEMS.map(item => ({ ...item, available: true, variants: [], addons: [] }));
