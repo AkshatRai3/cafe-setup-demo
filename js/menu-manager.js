@@ -59,8 +59,9 @@ function renderOptionList(kind) {
   const list = document.getElementById(isVariant ? "variantList" : "addonList");
   list.innerHTML = options.map((option, index) => {
     const name = isVariant ? option.label : option.name;
-    const price = isVariant ? option.extraPrice : option.price;
-    return `<li><span>${escapeHtml(name)} (+₹${price})</span>
+    const price = option.price;
+    const priceLabel = isVariant ? `₹${price}` : `+₹${price}`;
+    return `<li><span>${escapeHtml(name)} ${priceLabel}</span>
       <button class="btn btn-outline btn-sm" type="button" data-option-kind="${kind}"
         data-option-index="${index}" aria-label="Remove ${escapeHtml(name)}">Remove</button></li>`;
   }).join("");
@@ -77,7 +78,7 @@ function addOption(kind) {
     message.textContent = `Enter a name and a valid non-negative ${isVariant ? "variant" : "add-on"} price.`;
     return;
   }
-  if (isVariant) draftVariants.push({ label: name, extraPrice: price });
+  if (isVariant) draftVariants.push({ label: name, price });
   else draftAddons.push({ name, price });
   nameInput.value = "";
   priceInput.value = "";
@@ -107,7 +108,11 @@ function editItem(item) {
   categorySelect.value = item.category;
   document.getElementById("menuPrice").value = item.price ?? "";
   document.getElementById("menuDescription").value = item.desc || "";
-  draftVariants = Array.isArray(item.variants) ? item.variants.map(variant => ({ ...variant })) : [];
+  const basePrice = Number(item.price) || 0;
+  draftVariants = Array.isArray(item.variants) ? item.variants.map(variant => ({
+    label: variant.label,
+    price: basePrice + (Number(variant.extraPrice) || 0)
+  })) : [];
   draftAddons = Array.isArray(item.addons) ? item.addons.map(addon => ({ ...addon })) : [];
   renderOptionList("variant");
   renderOptionList("addon");
@@ -133,7 +138,10 @@ document.getElementById("menuItemForm").addEventListener("submit", async event =
       price,
       desc: document.getElementById("menuDescription").value.trim(),
       available: existing ? existing.available !== false : true,
-      variants: draftVariants,
+      variants: draftVariants.map(variant => ({
+        label: variant.label,
+        extraPrice: Math.round((variant.price - price + Number.EPSILON) * 100) / 100
+      })),
       addons: draftAddons,
       updatedAt: serverTimestamp()
     };
