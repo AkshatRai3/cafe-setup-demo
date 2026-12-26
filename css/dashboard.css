@@ -33,6 +33,11 @@
 .dash-tab.active { background: #f3f4f6; color: var(--text); }
 
 .dash-view { padding: 20px 24px; }
+.cafe-info-settings { margin: 10px 24px 0; padding: 8px 12px; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; }
+.cafe-info-settings summary { cursor: pointer; font-weight: 600; font-size: 0.88rem; }
+.cafe-info-settings label { display: block; margin-top: 8px; font-size: 0.82rem; font-weight: 600; }
+.cafe-info-settings input[type="url"] { max-width: 520px; padding: 7px 10px; margin: 4px 0; }
+.cafe-info-settings small { display: block; color: var(--muted); font-size: 0.78rem; }
 .pos-layout { display: grid; grid-template-columns: 1fr 380px; gap: 20px; align-items: start; }
 @media (max-width: 900px) { .pos-layout { grid-template-columns: 1fr; } }
 @media (max-width: 760px) {
@@ -40,6 +45,7 @@
   .admin-session { margin-left: auto; }
   .admin-session span { display: none; }
   .dash-view { padding: 16px; }
+  .cafe-info-settings { margin: 8px 16px 0; }
 }
 
 .tables-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 14px; }
@@ -72,6 +78,13 @@
 .panel-total { display: flex; justify-content: space-between; font-size: 1.15rem; font-weight: 800; padding: 10px 0; border-top: 1px solid var(--border); }
 
 .reminders-toolbar { display: grid; gap: 12px; margin-bottom: 18px; }
+.reminders-send-toolbar { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; }
+.reminders-send-toolbar span { color: var(--muted); font-size: 0.88rem; }
+.reminder-actions { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
+.auto-send-result { font-size: 0.78rem; color: var(--success); }
+.auto-send-result.failed { color: var(--danger); }
+.whatsapp-opt-in { display: flex; align-items: center; gap: 8px; font-size: 0.86rem; }
+.whatsapp-opt-in input { width: auto; }
 .filter-pills { display: flex; gap: 8px; }
 .pill { border: 1px solid var(--border); background: #fff; padding: 7px 14px; border-radius: 99px; cursor: pointer; font-weight: 600; font-size: 0.85rem; }
 .pill.active { background: var(--primary); color: #fff; border-color: var(--primary); }
@@ -144,6 +157,7 @@
   .menu-items-table { min-width: 650px; }
   .option-input-row { grid-template-columns: minmax(0, 1fr) 82px; }
   .option-input-row .btn { grid-column: 1 / -1; }
+  .reminders-send-toolbar, .reminder-actions { align-items: flex-start; flex-direction: column; }
 }
 
 @media print {

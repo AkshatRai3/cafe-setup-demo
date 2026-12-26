@@ -1,4 +1,4 @@
-import { db } from "./firebase-config.js";
+import { auth, db } from "./firebase-config.js";
 import { MENU_ITEMS } from "./menu-data.js";
 import { subscribeMenu } from "./menu-manager.js";
 import {
@@ -14,7 +14,55 @@ let stopTableListener = null;
 let stopMenuSubscription = null;
 let lastSettledBill = null;
 let settlementInProgress = false;
+let dashboardToastTimer = null;
 let menuItems = MENU_ITEMS.map(item => ({ ...item, available: true }));
+
+const reviewUrlInput = document.getElementById("googleReviewUrl");
+try {
+  reviewUrlInput.value = localStorage.getItem("cafeGoogleReviewUrl") || "";
+} catch (error) {
+  console.warn("Could not load the saved Google Review URL.", error);
+}
+reviewUrlInput.addEventListener("input", () => {
+  try {
+    localStorage.setItem("cafeGoogleReviewUrl", reviewUrlInput.value.trim());
+  } catch (error) {
+    console.error("Could not save the Google Review URL.", error);
+    showDashboardToast("Could not save the review URL in this browser.");
+  }
+});
+
+function showDashboardToast(message) {
+  const toast = document.getElementById("dashboardToast");
+  toast.textContent = message;
+  toast.classList.remove("hidden");
+  clearTimeout(dashboardToastTimer);
+  dashboardToastTimer = setTimeout(() => toast.classList.add("hidden"), 3500);
+}
+
+async function sendBillWhatsApp(details) {
+  try {
+    const user = auth.currentUser;
+    if (!user) throw new Error("Dashboard sign-in is required to send WhatsApp messages.");
+    const idToken = await user.getIdToken();
+    const response = await fetch("/api/send-whatsapp", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${idToken}`
+      },
+      body: JSON.stringify(details)
+    });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok || !result.ok) throw new Error(result.error || `HTTP ${response.status}`);
+    showDashboardToast(result.simulated
+      ? "Simulated send (add API keys in Vercel)."
+      : "Bill & Google Review sent on WhatsApp!");
+  } catch (error) {
+    console.error("WhatsApp bill send failed.", error);
+    showDashboardToast("Bill settled, but the WhatsApp send failed.");
+  }
+}
 
 function escapeHtml(value = "") {
   return String(value).replace(/[&<>"']/g, character => ({
@@ -270,6 +318,8 @@ window.openSettleModal = () => {
   document.getElementById("settleAmount").textContent = `₹${data.total}`;
   document.getElementById("settleCustName").value = data.customerName || "";
   document.getElementById("settleCustPhone").value = data.customerPhone || "";
+  document.getElementById("sendBillWhatsApp").checked = true;
+  updateWhatsAppBillOption();
   document.querySelector("input[name='payMode'][value='UPI']").checked = true;
   document.getElementById("cashAmountInput").value = "0";
   document.getElementById("upiAmountInput").value = (Number(data.total) || 0).toFixed(2);
@@ -278,6 +328,13 @@ window.openSettleModal = () => {
   updateSplitPayment();
   document.getElementById("settleModal").classList.remove("hidden");
 };
+
+function updateWhatsAppBillOption() {
+  const phone = document.getElementById("settleCustPhone").value.trim();
+  document.getElementById("sendBillWhatsApp").disabled = !/^[6-9]\d{9}$/.test(phone);
+}
+
+document.getElementById("settleCustPhone").addEventListener("input", updateWhatsAppBillOption);
 
 function roundMoney(value) {
   return Math.round((Number(value) + Number.EPSILON) * 100) / 100;
@@ -343,6 +400,7 @@ document.getElementById("confirmSettleBtn").addEventListener("click", async even
       : roundMoney(document.getElementById("upiAmountInput").value);
   const name = document.getElementById("settleCustName").value.trim() || "Guest";
   const phone = document.getElementById("settleCustPhone").value.trim();
+  const sendBill = document.getElementById("sendBillWhatsApp").checked && /^[6-9]\d{9}$/.test(phone);
   const error = document.getElementById("settleError");
 
   settlementInProgress = true;
@@ -374,6 +432,12 @@ document.getElementById("confirmSettleBtn").addEventListener("click", async even
       customerName: "", customerPhone: "", updatedAt: serverTimestamp()
     });
     lastSettledBill = { ...settledOrder, settledAt: new Date() };
+    if (sendBill) {
+      void sendBillWhatsApp({
+        phone, type: "bill_and_review", customerName: name,
+        billTotal: total, tableNumber, reviewUrl: reviewUrlInput.value.trim()
+      });
+    }
     document.getElementById("settleModal").classList.add("hidden");
     renderOrderPanel();
   } catch (settleError) {

@@ -44,6 +44,13 @@
       </div>
     </header>
 
+    <details class="cafe-info-settings">
+      <summary>Settings / Cafe Info</summary>
+      <label for="googleReviewUrl">Google Review URL</label>
+      <input id="googleReviewUrl" type="url" placeholder="https://g.page/r/.../review" />
+      <small>Saved in this browser and included with WhatsApp bills.</small>
+    </details>
+
     <!-- View 1: Live Tables -->
     <section id="tablesView" class="dash-view">
       <div class="pos-layout">
@@ -144,6 +151,10 @@
 
     <!-- View 4: Customer Reminders -->
     <section id="remindersView" class="dash-view hidden">
+      <div class="reminders-send-toolbar">
+        <button class="btn btn-primary" id="sendFilteredOffersBtn">Send to All Filtered (Auto)</button>
+        <span id="bulkSendProgress" role="status" aria-live="polite"></span>
+      </div>
       <div class="reminders-toolbar">
         <div class="filter-pills">
           <button class="pill active" data-days="0">All Customers</button>
@@ -151,8 +162,8 @@
           <button class="pill" data-days="45">45+ Days Ago</button>
         </div>
         <div class="template-box">
-          <label for="offerTemplate">WhatsApp Offer Template (use <code>{name}</code>):</label>
-          <input type="text" id="offerTemplate" value="Hey {name}! We haven't seen you at Brew & Bite in a while. Show this message on your next visit for 15% off your bill!" />
+          <label for="offerTemplate">WhatsApp Offer Text:</label>
+          <input type="text" id="offerTemplate" value="We haven't seen you at Brew & Bite in a while. Show this message on your next visit for 15% off your bill!" />
         </div>
 
       </div>
@@ -200,6 +211,10 @@
           <input type="text" id="settleCustName" placeholder="Walk-in Guest" />
           <label>WhatsApp Number (for reminders)</label>
           <input type="tel" id="settleCustPhone" placeholder="10-digit number" maxlength="10" />
+          <label class="whatsapp-opt-in">
+            <input type="checkbox" id="sendBillWhatsApp" checked disabled />
+            <span>Send WhatsApp Bill + Google Review Link</span>
+          </label>
         </div>
         <div class="modal-footer">
           <button class="btn btn-outline" data-close="settleModal">Cancel</button>
@@ -223,6 +238,7 @@
     </div>
 
     <div id="printSlip" class="print-only"></div>
+    <div class="toast hidden" id="dashboardToast" role="status" aria-live="polite"></div>
   </div>
 
   <script type="module" src="js/dashboard-auth.js"></script>
