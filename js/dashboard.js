@@ -2,7 +2,7 @@ import { db } from "./firebase-config.js";
 import { MENU_ITEMS } from "./menu-data.js";
 import { subscribeMenu } from "./menu-manager.js";
 import {
-  collection, doc, getDoc, setDoc, addDoc, onSnapshot, serverTimestamp, increment
+  collection, doc, getDoc, setDoc, addDoc, onSnapshot, serverTimestamp, increment, runTransaction
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
 const TOTAL_TABLES = 12;
@@ -12,6 +12,8 @@ let soundOn = true;
 let initialLoad = true;
 let stopTableListener = null;
 let stopMenuSubscription = null;
+let lastSettledBill = null;
+let settlementInProgress = false;
 let menuItems = MENU_ITEMS.map(item => ({ ...item, available: true }));
 
 function escapeHtml(value = "") {
@@ -28,6 +30,12 @@ function printSlip(kind, data) {
       ${kind === "bill" ? `<strong>₹${Number(item.price) * Number(item.qty)}</strong>` : ""}
     </div>`).join("");
   const total = Number(data.total) || 0;
+  const mergedFrom = (data.mergedFrom || []).map(tableNumber => `Table ${tableNumber}`).join(", ");
+  const paymentDetails = data.paymentMode === "Split"
+    ? `<p>Payment: Split</p><p>Cash: ₹${Number(data.cashAmount) || 0}</p><p>UPI: ₹${Number(data.upiAmount) || 0}</p>`
+    : data.paymentMode
+      ? `<p>Payment: ${escapeHtml(data.paymentMode)} — PAID</p>`
+      : "<p>Payment: UNPAID — Awaiting settlement</p>";
   document.getElementById("printSlip").innerHTML = `
     <article class="thermal-slip">
       <h1>Brew &amp; Bite Cafe</h1>
@@ -35,12 +43,13 @@ function printSlip(kind, data) {
       <div class="print-divider"></div>
       <p>Table: ${selectedTable}</p>
       <p>${escapeHtml(timestamp)}</p>
+      ${kind === "bill" && mergedFrom ? `<p>Merged from: ${escapeHtml(mergedFrom)}</p>` : ""}
       <div class="print-divider"></div>
       ${lines || "<p>No items</p>"}
       ${kind === "bill" ? `
         <div class="print-divider"></div>
         <div class="print-item print-total"><strong>Grand Total</strong><strong>₹${total}</strong></div>
-        <p>Payment: UNPAID — Awaiting settlement</p>` : ""}
+        ${paymentDetails}` : ""}
       <div class="print-divider"></div>
       <p>Thank you!</p>
     </article>`;
@@ -105,12 +114,23 @@ function renderOrderPanel() {
   const menuOptions = availableMenu.map(item =>
     `<option value="${escapeHtml(item.id)}">${escapeHtml(item.name)} (₹${item.price})</option>`
   ).join("");
+  const occupiedTables = Object.entries(tablesState)
+    .filter(([tableId, table]) => table.status === "occupied" && Number(tableId.replace("table_", "")) !== selectedTable)
+    .map(([tableId, table]) => ({
+      number: Number(tableId.replace("table_", "")),
+      total: Number(table.total) || 0
+    }))
+    .sort((a, b) => a.number - b.number);
+  const hasItems = Boolean(data.items?.length);
+  const printableLastBill = !hasItems && lastSettledBill?.tableNumber === selectedTable;
+  const mergedFrom = (data.mergedFrom || []).map(tableNumber => `Table ${tableNumber}`).join(", ");
 
   panel.innerHTML = `
     <div class="panel-header">
       <h2>Table ${selectedTable}</h2>
       <span class="status-label">${escapeHtml(data.customerName || "Walk-in")}</span>
     </div>
+    ${mergedFrom ? `<p class="merge-note">Merged from ${escapeHtml(mergedFrom)}</p>` : ""}
     <div class="panel-items">
       ${data.items && data.items.length
         ? data.items.map((i, idx) => `
@@ -130,11 +150,23 @@ function renderOrderPanel() {
     <div class="panel-total"><span>Total</span><span>₹${data.total || 0}</span></div>
     <button class="btn btn-success" style="width:100%" ${!data.items?.length ? "disabled" : ""} onclick="openSettleModal()">
       Settle & Clear Table
-    </button>`;
+    </button>
+    ${data.status === "occupied" ? `
+      <div class="merge-controls">
+        <select id="mergeSourceSelect" ${!occupiedTables.length ? "disabled" : ""}>
+          ${occupiedTables.length
+            ? `<option value="">Select occupied table</option>${occupiedTables.map(table =>
+              `<option value="${table.number}">Table ${table.number} (₹${table.total})</option>`
+            ).join("")}`
+            : `<option value="">No other occupied tables</option>`}
+        </select>
+        <button class="btn btn-outline btn-sm" ${!occupiedTables.length ? "disabled" : ""} onclick="mergeSelectedTable()">Merge Here</button>
+      </div>` : ""}`;
   panel.insertAdjacentHTML("beforeend", `
     <div class="print-actions">
-      <button class="btn btn-outline" ${!data.items?.length ? "disabled" : ""} onclick="printTableKOT()">Print KOT</button>
-      <button class="btn btn-outline" ${!data.items?.length ? "disabled" : ""} onclick="printTableBill()">Print Bill</button>
+      <button class="btn btn-outline" ${!hasItems ? "disabled" : ""} onclick="printTableKOT()">Print KOT</button>
+      <button class="btn btn-outline" ${!hasItems && !printableLastBill ? "disabled" : ""}
+        onclick="printTableBill()">${printableLastBill ? "Print Last Bill" : "Print Bill"}</button>
     </div>`);
 }
 
@@ -153,6 +185,7 @@ window.addManualItem = async () => {
   await setDoc(ref, {
     tableNumber: selectedTable, status: "occupied", updatedAt: serverTimestamp(),
     customerName: data.customerName || "", customerPhone: data.customerPhone || "",
+    mergedFrom: data.mergedFrom || [],
     items, total: items.reduce((s, i) => s + i.price * i.qty, 0)
   });
 };
@@ -165,6 +198,61 @@ window.printTableKOT = () => {
 window.printTableBill = () => {
   const data = tablesState[`table_${selectedTable}`];
   if (data?.items?.length) printSlip("bill", data);
+  else if (lastSettledBill?.tableNumber === selectedTable) printSlip("bill", lastSettledBill);
+};
+
+window.mergeSelectedTable = async () => {
+  const targetNumber = selectedTable;
+  const sourceNumber = Number(document.getElementById("mergeSourceSelect")?.value);
+  if (!targetNumber || !sourceNumber || sourceNumber === targetNumber) return;
+  if (!window.confirm(`Merge Table ${sourceNumber} into Table ${targetNumber}? Table ${sourceNumber} will be cleared.`)) return;
+
+  const targetRef = doc(db, "tables", `table_${targetNumber}`);
+  const sourceRef = doc(db, "tables", `table_${sourceNumber}`);
+  try {
+    await runTransaction(db, async transaction => {
+      const [targetSnapshot, sourceSnapshot] = await Promise.all([
+        transaction.get(targetRef), transaction.get(sourceRef)
+      ]);
+      const target = targetSnapshot.exists() ? targetSnapshot.data() : {};
+      const source = sourceSnapshot.exists() ? sourceSnapshot.data() : {};
+      if (target.status !== "occupied" || source.status !== "occupied") {
+        throw new Error("Both tables must still be occupied to merge.");
+      }
+
+      const items = (target.items || []).map(item => ({ ...item }));
+      (source.items || []).forEach(sourceItem => {
+        const matchingItem = items.find(item =>
+          item.id === sourceItem.id && item.name === sourceItem.name && item.addedBy === sourceItem.addedBy
+        );
+        if (matchingItem) matchingItem.qty = (Number(matchingItem.qty) || 0) + (Number(sourceItem.qty) || 0);
+        else items.push({ ...sourceItem });
+      });
+      const total = items.reduce((sum, item) => sum + (Number(item.price) || 0) * (Number(item.qty) || 0), 0);
+      const mergedFrom = [...new Set([
+        ...(target.mergedFrom || []), ...(source.mergedFrom || []), sourceNumber
+      ])];
+
+      transaction.set(targetRef, {
+        ...target,
+        tableNumber: targetNumber,
+        status: "occupied",
+        items,
+        total,
+        customerName: target.customerName || source.customerName || "",
+        customerPhone: target.customerPhone || source.customerPhone || "",
+        mergedFrom,
+        updatedAt: serverTimestamp()
+      });
+      transaction.set(sourceRef, {
+        tableNumber: sourceNumber, status: "free", items: [], total: 0,
+        customerName: "", customerPhone: "", updatedAt: serverTimestamp()
+      });
+    });
+  } catch (error) {
+    console.error("Could not merge tables.", error);
+    window.alert(`Could not merge tables: ${error.message}`);
+  }
 };
 
 window.removeItem = async (idx) => {
@@ -182,36 +270,120 @@ window.openSettleModal = () => {
   document.getElementById("settleAmount").textContent = `₹${data.total}`;
   document.getElementById("settleCustName").value = data.customerName || "";
   document.getElementById("settleCustPhone").value = data.customerPhone || "";
+  document.querySelector("input[name='payMode'][value='UPI']").checked = true;
+  document.getElementById("cashAmountInput").value = "0";
+  document.getElementById("upiAmountInput").value = (Number(data.total) || 0).toFixed(2);
+  document.getElementById("settleError").textContent = "";
+  document.getElementById("splitPaymentError").textContent = "";
+  updateSplitPayment();
   document.getElementById("settleModal").classList.remove("hidden");
 };
 
-document.getElementById("confirmSettleBtn").addEventListener("click", async () => {
-  const data = tablesState[`table_${selectedTable}`];
-  const payMode = document.querySelector("input[name='payMode']:checked").value;
-  const name = document.getElementById("settleCustName").value.trim() || "Guest";
-  const phone = document.getElementById("settleCustPhone").value.trim();
+function roundMoney(value) {
+  return Math.round((Number(value) + Number.EPSILON) * 100) / 100;
+}
 
-  await addDoc(collection(db, "orders_history"), {
-    tableNumber: selectedTable, items: data.items, total: data.total,
-    paymentMode: payMode, customerName: name, customerPhone: phone, settledAt: serverTimestamp()
-  });
-
-  if (phone.length === 10) {
-    const custRef = doc(db, "customers", phone);
-    const custSnap = await getDoc(custRef);
-    await setDoc(custRef, {
-      name, phone, lastVisit: serverTimestamp(),
-      totalVisits: custSnap.exists() ? increment(1) : 1,
-      totalSpent: custSnap.exists() ? increment(data.total) : data.total
-    }, { merge: true });
+function updateSplitPayment(changedInput = null) {
+  const isSplit = document.querySelector("input[name='payMode']:checked").value === "Split";
+  const splitFields = document.getElementById("splitPaymentFields");
+  const cashInput = document.getElementById("cashAmountInput");
+  const upiInput = document.getElementById("upiAmountInput");
+  const error = document.getElementById("splitPaymentError");
+  const confirmButton = document.getElementById("confirmSettleBtn");
+  splitFields.classList.toggle("hidden", !isSplit);
+  if (!isSplit) {
+    error.textContent = "";
+    confirmButton.disabled = settlementInProgress;
+    return true;
   }
 
-  await setDoc(doc(db, "tables", `table_${selectedTable}`), {
-    tableNumber: selectedTable, status: "free", items: [], total: 0,
-    customerName: "", customerPhone: "", updatedAt: serverTimestamp()
-  });
+  const due = roundMoney(tablesState[`table_${selectedTable}`]?.total || 0);
+  if (changedInput === cashInput) {
+    upiInput.value = String(Math.max(0, roundMoney(due - (Number(cashInput.value) || 0))));
+  } else if (changedInput === upiInput) {
+    cashInput.value = String(Math.max(0, roundMoney(due - (Number(upiInput.value) || 0))));
+  }
 
-  document.getElementById("settleModal").classList.add("hidden");
+  const cash = Number(cashInput.value);
+  const upi = Number(upiInput.value);
+  const valid = Number.isFinite(cash) && Number.isFinite(upi)
+    && cash >= 0 && upi >= 0 && roundMoney(cash + upi) === due;
+  error.textContent = valid ? "" : `Cash and UPI amounts must add up to ₹${due.toFixed(2)}.`;
+  confirmButton.disabled = settlementInProgress || !valid;
+  return valid;
+}
+
+document.querySelectorAll("input[name='payMode']").forEach(input => {
+  input.addEventListener("change", () => {
+    if (input.value === "Split") {
+      const due = roundMoney(tablesState[`table_${selectedTable}`]?.total || 0);
+      document.getElementById("cashAmountInput").value = "0";
+      document.getElementById("upiAmountInput").value = String(due);
+    }
+    updateSplitPayment();
+  });
+});
+document.getElementById("cashAmountInput").addEventListener("input", event => updateSplitPayment(event.currentTarget));
+document.getElementById("upiAmountInput").addEventListener("input", event => updateSplitPayment(event.currentTarget));
+
+document.getElementById("confirmSettleBtn").addEventListener("click", async event => {
+  const button = event.currentTarget;
+  const tableNumber = selectedTable;
+  const data = tablesState[`table_${tableNumber}`];
+  if (!data?.items?.length) return;
+  const payMode = document.querySelector("input[name='payMode']:checked").value;
+  if (payMode === "Split" && !updateSplitPayment()) return;
+
+  const total = roundMoney(data.total);
+  const cashAmount = payMode === "Cash" ? total
+    : payMode === "UPI" ? 0
+      : roundMoney(document.getElementById("cashAmountInput").value);
+  const upiAmount = payMode === "UPI" ? total
+    : payMode === "Cash" ? 0
+      : roundMoney(document.getElementById("upiAmountInput").value);
+  const name = document.getElementById("settleCustName").value.trim() || "Guest";
+  const phone = document.getElementById("settleCustPhone").value.trim();
+  const error = document.getElementById("settleError");
+
+  settlementInProgress = true;
+  button.disabled = true;
+  error.textContent = "";
+  try {
+    const settledOrder = {
+      tableNumber, items: data.items, total,
+      paymentMode: payMode, cashAmount, upiAmount,
+      customerName: name, customerPhone: phone,
+      mergedFrom: data.mergedFrom || []
+    };
+    await addDoc(collection(db, "orders_history"), {
+      ...settledOrder, settledAt: serverTimestamp()
+    });
+
+    if (phone.length === 10) {
+      const custRef = doc(db, "customers", phone);
+      const custSnap = await getDoc(custRef);
+      await setDoc(custRef, {
+        name, phone, lastVisit: serverTimestamp(),
+        totalVisits: custSnap.exists() ? increment(1) : 1,
+        totalSpent: custSnap.exists() ? increment(total) : total
+      }, { merge: true });
+    }
+
+    await setDoc(doc(db, "tables", `table_${tableNumber}`), {
+      tableNumber, status: "free", items: [], total: 0,
+      customerName: "", customerPhone: "", updatedAt: serverTimestamp()
+    });
+    lastSettledBill = { ...settledOrder, settledAt: new Date() };
+    document.getElementById("settleModal").classList.add("hidden");
+    renderOrderPanel();
+  } catch (settleError) {
+    console.error("Could not settle table.", settleError);
+    error.textContent = `Could not complete settlement: ${settleError.message}`;
+  } finally {
+    settlementInProgress = false;
+    button.disabled = false;
+    updateSplitPayment();
+  }
 });
 
 document.querySelectorAll("[data-close]").forEach(btn => {
@@ -227,8 +399,13 @@ export function startDashboard() {
   stopTableListener = onSnapshot(collection(db, "tables"), (snapshot) => {
     let pulsedId = null;
     snapshot.docChanges().forEach(change => {
-      tablesState[change.doc.id] = change.doc.data();
-      if (!initialLoad && change.type === "modified" && change.doc.data().status === "occupied") {
+      const tableData = change.doc.data();
+      tablesState[change.doc.id] = tableData;
+      if (lastSettledBill && change.doc.id === `table_${lastSettledBill.tableNumber}`
+        && tableData.status === "occupied" && tableData.items?.length) {
+        lastSettledBill = null;
+      }
+      if (!initialLoad && change.type === "modified" && tableData.status === "occupied") {
         pulsedId = change.doc.id;
         playChime();
       }

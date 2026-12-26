@@ -186,7 +186,16 @@
           <div class="payment-options">
             <label><input type="radio" name="payMode" value="UPI" checked /> UPI</label>
             <label><input type="radio" name="payMode" value="Cash" /> Cash</label>
+            <label><input type="radio" name="payMode" value="Split" /> Split (Cash + UPI)</label>
           </div>
+          <div class="split-payment-fields hidden" id="splitPaymentFields">
+            <label for="cashAmountInput">Cash Amount (₹)</label>
+            <input id="cashAmountInput" type="number" min="0" step="0.01" value="0" />
+            <label for="upiAmountInput">UPI Amount (₹)</label>
+            <input id="upiAmountInput" type="number" min="0" step="0.01" value="0" />
+          </div>
+          <p class="payment-error" id="splitPaymentError" role="alert"></p>
+          <p class="payment-error" id="settleError" role="alert"></p>
           <label>Customer Name (optional)</label>
           <input type="text" id="settleCustName" placeholder="Walk-in Guest" />
           <label>WhatsApp Number (for reminders)</label>

@@ -53,7 +53,16 @@ function summarize(orders) {
     summary.revenue += total;
     summary.count += 1;
     const mode = String(order.paymentMode || "").toLowerCase();
-    if (mode === "cash") {
+    if (typeof order.cashAmount === "number" && typeof order.upiAmount === "number") {
+      if (order.cashAmount > 0) {
+        summary.cash.revenue += order.cashAmount;
+        summary.cash.count += 1;
+      }
+      if (order.upiAmount > 0) {
+        summary.upi.revenue += order.upiAmount;
+        summary.upi.count += 1;
+      }
+    } else if (mode === "cash") {
       summary.cash.revenue += total;
       summary.cash.count += 1;
     } else if (mode === "upi") {

@@ -217,6 +217,7 @@ document.getElementById("placeOrderBtn").addEventListener("click", async event =
       tableNumber: tableNum, status: "occupied", updatedAt: serverTimestamp(),
       customerName: existing.customerName || nameInput,
       customerPhone: existing.customerPhone || phoneInput,
+      mergedFrom: existing.mergedFrom || [],
       items: merged, total
     });
     cart = {};
