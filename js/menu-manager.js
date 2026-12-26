@@ -9,6 +9,8 @@ let menuItems = [];
 let menuIsEmpty = false;
 let stopMenuListener = null;
 let itemToDelete = null;
+let draftVariants = [];
+let draftAddons = [];
 const menuSubscribers = new Set();
 
 function escapeHtml(value = "") {
@@ -51,21 +53,37 @@ function renderMenuItems() {
     </tr>`).join("");
 }
 
-function parseOptions(text, kind) {
-  return text.split("\n").map(line => line.trim()).filter(Boolean).map(line => {
-    const match = line.match(/^(.+?)\s*(?:\(\s*\+?\s*₹?\s*(\d+(?:\.\d+)?)\s*\)|:\s*(\d+(?:\.\d+)?))$/);
-    if (!match) throw new Error(`Use “Name (+₹price)” for each ${kind}, one per line.`);
-    const name = match[1].trim();
-    const price = Number(match[2] || match[3]);
-    if (!name || !Number.isFinite(price) || price < 0) {
-      throw new Error(`Each ${kind} needs a name and a valid non-negative price.`);
-    }
-    return kind === "variant" ? { label: name, extraPrice: price } : { name, price };
-  });
+function renderOptionList(kind) {
+  const isVariant = kind === "variant";
+  const options = isVariant ? draftVariants : draftAddons;
+  const list = document.getElementById(isVariant ? "variantList" : "addonList");
+  list.innerHTML = options.map((option, index) => {
+    const name = isVariant ? option.label : option.name;
+    const price = isVariant ? option.extraPrice : option.price;
+    return `<li><span>${escapeHtml(name)} (+₹${price})</span>
+      <button class="btn btn-outline btn-sm" type="button" data-option-kind="${kind}"
+        data-option-index="${index}" aria-label="Remove ${escapeHtml(name)}">Remove</button></li>`;
+  }).join("");
 }
 
-function formatOptions(options, labelKey, priceKey) {
-  return (options || []).map(option => `${option[labelKey]} (+₹${option[priceKey]})`).join("\n");
+function addOption(kind) {
+  const isVariant = kind === "variant";
+  const nameInput = document.getElementById(isVariant ? "variantLabel" : "addonName");
+  const priceInput = document.getElementById(isVariant ? "variantPrice" : "addonPrice");
+  const name = nameInput.value.trim();
+  const price = Number(priceInput.value);
+  const message = document.getElementById("menuMessage");
+  if (!name || priceInput.value === "" || !Number.isFinite(price) || price < 0) {
+    message.textContent = `Enter a name and a valid non-negative ${isVariant ? "variant" : "add-on"} price.`;
+    return;
+  }
+  if (isVariant) draftVariants.push({ label: name, extraPrice: price });
+  else draftAddons.push({ name, price });
+  nameInput.value = "";
+  priceInput.value = "";
+  message.textContent = "";
+  renderOptionList(kind);
+  nameInput.focus();
 }
 
 function resetForm() {
@@ -73,6 +91,10 @@ function resetForm() {
   document.getElementById("menuItemId").value = "";
   document.getElementById("menuFormTitle").textContent = "Add Menu Item";
   document.getElementById("cancelMenuEditBtn").classList.add("hidden");
+  draftVariants = [];
+  draftAddons = [];
+  renderOptionList("variant");
+  renderOptionList("addon");
 }
 
 function editItem(item) {
@@ -85,8 +107,10 @@ function editItem(item) {
   categorySelect.value = item.category;
   document.getElementById("menuPrice").value = item.price ?? "";
   document.getElementById("menuDescription").value = item.desc || "";
-  document.getElementById("menuVariants").value = formatOptions(item.variants, "label", "extraPrice");
-  document.getElementById("menuAddons").value = formatOptions(item.addons, "name", "price");
+  draftVariants = Array.isArray(item.variants) ? item.variants.map(variant => ({ ...variant })) : [];
+  draftAddons = Array.isArray(item.addons) ? item.addons.map(addon => ({ ...addon })) : [];
+  renderOptionList("variant");
+  renderOptionList("addon");
   document.getElementById("menuFormTitle").textContent = "Edit Menu Item";
   document.getElementById("cancelMenuEditBtn").classList.remove("hidden");
   document.getElementById("menuName").focus();
@@ -109,8 +133,8 @@ document.getElementById("menuItemForm").addEventListener("submit", async event =
       price,
       desc: document.getElementById("menuDescription").value.trim(),
       available: existing ? existing.available !== false : true,
-      variants: parseOptions(document.getElementById("menuVariants").value, "variants"),
-      addons: parseOptions(document.getElementById("menuAddons").value, "add-ons"),
+      variants: draftVariants,
+      addons: draftAddons,
       updatedAt: serverTimestamp()
     };
     if (!item.name) throw new Error("Enter a menu item name.");
@@ -124,6 +148,29 @@ document.getElementById("menuItemForm").addEventListener("submit", async event =
   } finally {
     saveButton.disabled = false;
   }
+});
+
+document.getElementById("addVariantBtn").addEventListener("click", () => addOption("variant"));
+document.getElementById("addAddonBtn").addEventListener("click", () => addOption("addon"));
+[
+  ["variantLabel", "variant"], ["variantPrice", "variant"],
+  ["addonName", "addon"], ["addonPrice", "addon"]
+].forEach(([inputId, kind]) => {
+  document.getElementById(inputId).addEventListener("keydown", event => {
+    if (event.key === "Enter") {
+      event.preventDefault();
+      addOption(kind);
+    }
+  });
+});
+document.querySelectorAll(".option-list").forEach(list => {
+  list.addEventListener("click", event => {
+    const button = event.target.closest("[data-option-index]");
+    if (!button) return;
+    const options = button.dataset.optionKind === "variant" ? draftVariants : draftAddons;
+    options.splice(Number(button.dataset.optionIndex), 1);
+    renderOptionList(button.dataset.optionKind);
+  });
 });
 
 document.getElementById("cancelMenuEditBtn").addEventListener("click", resetForm);
