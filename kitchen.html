@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#111827" />
+  <title>Kitchen Display — Brew & Bite</title>
+  <link rel="stylesheet" href="css/kitchen.css" />
+</head>
+<body>
+  <main>
+    <section id="kdsSignIn" class="kds-sign-in">
+      <form class="sign-in-card" id="kdsEmailSignInForm">
+        <h1>Brew &amp; Bite KDS</h1>
+        <p>Sign in with an authorized dashboard account.</p>
+        <button class="kds-button secondary" type="button" id="kdsGoogleSignInBtn">Continue with Google</button>
+        <div class="auth-divider"><span>or</span></div>
+        <label for="kdsLoginEmail">Email</label>
+        <input id="kdsLoginEmail" type="email" autocomplete="username" required />
+        <label for="kdsLoginPassword">Password</label>
+        <input id="kdsLoginPassword" type="password" autocomplete="current-password" required />
+        <button class="kds-button" id="kdsEmailSignInBtn" type="submit">Sign in</button>
+        <p id="kdsAuthMessage" class="kds-message" role="status" aria-live="polite"></p>
+      </form>
+    </section>
+
+    <section id="kdsApp" class="kds-app hidden">
+      <header class="kds-header">
+        <div class="kds-brand">
+          <div>
+            <p class="eyebrow">BREW &amp; BITE</p>
+            <h1>Kitchen Display</h1>
+          </div>
+          <a class="kds-button secondary" href="dashboard.html">Dashboard</a>
+        </div>
+        <div class="kds-controls">
+          <nav class="station-filters" aria-label="Filter by station">
+            <button type="button" class="station-filter" data-station="All">All</button>
+            <button type="button" class="station-filter" data-station="Kitchen">Kitchen</button>
+            <button type="button" class="station-filter" data-station="Bar">Bar / Beverages</button>
+          </nav>
+          <div class="kds-live-info">
+            <span class="pending-count" id="pendingCount">0 pending</span>
+            <time id="liveClock" aria-label="Current time"></time>
+            <button type="button" class="kds-button sound-button" id="soundToggleBtn">Sound: On</button>
+            <button type="button" class="kds-button secondary" id="kdsSignOutBtn">Sign out</button>
+          </div>
+        </div>
+      </header>
+
+      <p class="kds-message" id="kdsLiveMessage" role="status" aria-live="polite"></p>
+      <section class="kds-orders" id="kdsOrders" aria-label="Active kitchen orders"></section>
+      <div id="kdsToast" class="kds-toast hidden" role="status" aria-live="polite"></div>
+    </section>
+  </main>
+  <script type="module" src="js/kitchen.js"></script>
+</body>
+</html>

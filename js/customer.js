@@ -24,7 +24,12 @@ function withDefaultVariant(item) {
   const variants = Array.isArray(item.variants) && item.variants.length
     ? item.variants
     : [{ label: "Regular", extraPrice: 0 }];
-  return { ...item, variants };
+  return { ...item, variants, station: item.station === "Bar" ? "Bar" : "Kitchen" };
+}
+
+function createOrderItemId() {
+  return globalThis.crypto?.randomUUID?.()
+    || `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
 }
 
 function formatPrice(value) {
@@ -239,14 +244,20 @@ document.getElementById("placeOrderBtn").addEventListener("click", async event =
 
     const snap = await getDoc(tableRef);
     const existing = snap.exists() ? snap.data() : { items: [], customerName: "", customerPhone: "" };
-    const merged = [...(existing.items || [])];
-    Object.values(cart).forEach(entry => {
-      const idx = merged.findIndex(item =>
-        item.id === entry.id && item.name === entry.name && Number(item.price) === entry.price
-      );
-      if (idx > -1) merged[idx].qty += entry.qty;
-      else merged.push({ ...entry });
-    });
+    const orderedAt = Date.now();
+    const merged = [
+      ...(existing.items || []),
+      ...Object.values(cart).map(entry => {
+        const menuItem = menuItems.find(item => item.id === entry.id);
+        return {
+          ...entry,
+          station: menuItem?.station || "Kitchen",
+          status: "pending",
+          orderedAt,
+          orderItemId: createOrderItemId()
+        };
+      })
+    ];
 
     const total = merged.reduce((sum, item) => sum + item.price * item.qty, 0);
     const nameInput = document.getElementById("custName").value.trim();

@@ -39,6 +39,7 @@
       </nav>
       <div class="admin-session">
         <span id="adminEmail"></span>
+        <a class="btn btn-outline btn-sm" href="kitchen.html" target="_blank" rel="noopener">Open KDS</a>
         <button class="btn btn-outline btn-sm" id="signOutBtn">Sign out</button>
         <button class="btn btn-outline btn-sm" id="muteToggleBtn">Sound: ON</button>
       </div>
@@ -96,6 +97,11 @@
             <option value="Snacks">Snacks</option>
             <option value="Beverages">Beverages</option>
             <option value="Desserts">Desserts</option>
+          </select>
+          <label for="menuStation">Station</label>
+          <select id="menuStation" required>
+            <option value="Kitchen">Kitchen</option>
+            <option value="Bar">Bar / Beverages</option>
           </select>
           <label for="menuDescription">Description</label>
           <textarea id="menuDescription" rows="3" maxlength="300"></textarea>

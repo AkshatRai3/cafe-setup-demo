@@ -92,6 +92,15 @@
 .panel-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; }
 .panel-items { display: grid; gap: 8px; margin-bottom: 14px; max-height: 260px; overflow-y: auto; }
 .panel-item { display: flex; justify-content: space-between; align-items: center; font-size: 0.9rem; border-bottom: 1px dashed var(--border); padding-bottom: 6px; }
+.kitchen-status, .station-badge {
+  display: inline-flex; align-items: center; margin-left: 5px; padding: 2px 6px;
+  border-radius: 99px; font-size: 0.68rem; font-weight: 800; vertical-align: middle;
+}
+.kitchen-status.status-pending { color: #92400e; background: #fef3c7; }
+.kitchen-status.status-preparing { color: #1d4ed8; background: #dbeafe; }
+.kitchen-status.status-ready { color: #065f46; background: #d1fae5; }
+.station-badge { margin: 0 0 0 6px; color: #065f46; background: #d1fae5; }
+.station-badge.bar-station { color: #5b21b6; background: #ede9fe; }
 .manual-add { display: flex; gap: 8px; margin: 14px 0; }
 .merge-controls { display: flex; gap: 8px; margin: 10px 0; }
 .merge-controls select { min-width: 0; }

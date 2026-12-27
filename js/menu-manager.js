@@ -36,7 +36,10 @@ function renderMenuItems() {
   }
   body.innerHTML = menuItems.map(item => `
     <tr>
-      <td><strong>${escapeHtml(item.name)}</strong><small>${escapeHtml(item.desc || "")}</small></td>
+      <td><strong>${escapeHtml(item.name)}</strong>
+        <span class="station-badge ${item.station === "Bar" ? "bar-station" : ""}">${item.station === "Bar" ? "Bar" : "Kitchen"}</span>
+        <small>${escapeHtml(item.desc || "")}</small>
+      </td>
       <td>${escapeHtml(item.category)}</td>
       <td>₹${Number(item.price) || 0}</td>
       <td>
@@ -106,6 +109,7 @@ function editItem(item) {
     categorySelect.add(new Option(item.category, item.category));
   }
   categorySelect.value = item.category;
+  document.getElementById("menuStation").value = item.station === "Bar" ? "Bar" : "Kitchen";
   document.getElementById("menuDescription").value = item.desc || "";
   const savedVariants = Array.isArray(item.variants) ? item.variants : [];
   draftVariants = savedVariants.length ? savedVariants.map(variant => ({
@@ -139,6 +143,7 @@ document.getElementById("menuItemForm").addEventListener("submit", async event =
     const item = {
       name: document.getElementById("menuName").value.trim(),
       category: document.getElementById("menuCategory").value,
+      station: document.getElementById("menuStation").value || "Kitchen",
       price,
       desc: document.getElementById("menuDescription").value.trim(),
       available: existing ? existing.available !== false : true,
@@ -241,7 +246,8 @@ document.getElementById("seedMenuBtn").addEventListener("click", async event => 
   try {
     await Promise.all(MENU_ITEMS.map(item => setDoc(doc(db, "menu", item.id), {
       name: item.name, category: item.category, price: item.price, desc: item.desc,
-      available: true, variants: [{ label: "Regular", extraPrice: 0 }], addons: [], updatedAt: serverTimestamp()
+      station: "Kitchen", available: true, variants: [{ label: "Regular", extraPrice: 0 }],
+      addons: [], updatedAt: serverTimestamp()
     })));
     document.getElementById("menuMessage").textContent = "Starter menu imported.";
   } catch (error) {

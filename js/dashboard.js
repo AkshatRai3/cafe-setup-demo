@@ -70,6 +70,46 @@ function escapeHtml(value = "") {
   })[character]);
 }
 
+function createOrderItemId() {
+  return globalThis.crypto?.randomUUID?.()
+    || `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+}
+
+function kitchenItemStatus(item) {
+  return ["pending", "preparing", "ready"].includes(item.status) ? item.status : "pending";
+}
+
+function orderItemIdentity(item) {
+  return item.orderItemId
+    ? `id:${item.orderItemId}`
+    : `legacy:${JSON.stringify([
+      item.id || "", item.name || "", item.addedBy || "",
+      Number(item.price) || 0, item.orderedAt || null
+    ])}`;
+}
+
+function getOrderItemKeys(data) {
+  const occurrences = new Map();
+  return new Set((data?.items || []).map(item => {
+    const identity = orderItemIdentity(item);
+    const occurrence = occurrences.get(identity) || 0;
+    occurrences.set(identity, occurrence + 1);
+    return `${identity}:${occurrence}`;
+  }));
+}
+
+function hasNewPendingItems(previousData, nextData) {
+  const previousKeys = getOrderItemKeys(previousData);
+  const occurrences = new Map();
+  for (const item of nextData.items || []) {
+    const identity = orderItemIdentity(item);
+    const occurrence = occurrences.get(identity) || 0;
+    occurrences.set(identity, occurrence + 1);
+    if (kitchenItemStatus(item) === "pending" && !previousKeys.has(`${identity}:${occurrence}`)) return true;
+  }
+  return false;
+}
+
 function printSlip(kind, data) {
   const timestamp = new Date().toLocaleString();
   const lines = (data.items || []).map(item => `
@@ -233,7 +273,11 @@ function renderOrderPanel() {
       ${data.items && data.items.length
         ? data.items.map((i, idx) => `
           <div class="panel-item">
-            <span>${escapeHtml(i.name)} × ${i.qty} <span class="source-tag">${escapeHtml(i.addedBy || "")}</span></span>
+            <span>${escapeHtml(i.name)} × ${i.qty} <span class="source-tag">${escapeHtml(i.addedBy || "")}</span>
+              <span class="kitchen-status status-${kitchenItemStatus(i)}">${
+                kitchenItemStatus(i) === "ready" ? "Ready ✓" : kitchenItemStatus(i) === "preparing" ? "Preparing" : "Pending"
+              }</span>
+            </span>
             <span>
               <strong>₹${i.price * i.qty}</strong>
               <button class="btn btn-outline btn-sm" onclick="removeItem(${idx})">&times;</button>
@@ -276,9 +320,11 @@ window.addManualItem = async () => {
   const ref = doc(db, "tables", `table_${selectedTable}`);
   const data = tablesState[`table_${selectedTable}`] || { items: [], customerName: "", customerPhone: "" };
   const items = [...(data.items || [])];
-  const idx = items.findIndex(i => i.id === id && i.addedBy === "manager");
-  if (idx > -1) items[idx].qty += 1;
-  else items.push({ id, name: menuItem.name, price: menuItem.price, qty: 1, addedBy: "manager" });
+  items.push({
+    id, name: menuItem.name, price: menuItem.price, qty: 1, addedBy: "manager",
+    station: menuItem.station || "Kitchen", status: "pending", orderedAt: Date.now(),
+    orderItemId: createOrderItemId()
+  });
 
   await setDoc(ref, {
     tableNumber: selectedTable, status: "occupied", updatedAt: serverTimestamp(),
@@ -325,9 +371,17 @@ window.mergeSelectedTable = async () => {
       (source.items || []).forEach(sourceItem => {
         const matchingItem = items.find(item =>
           item.id === sourceItem.id && item.name === sourceItem.name && item.addedBy === sourceItem.addedBy
+            && (item.station || "Kitchen") === (sourceItem.station || "Kitchen")
+            && kitchenItemStatus(item) === kitchenItemStatus(sourceItem)
         );
-        if (matchingItem) matchingItem.qty = (Number(matchingItem.qty) || 0) + (Number(sourceItem.qty) || 0);
-        else items.push({ ...sourceItem });
+        if (matchingItem) {
+          matchingItem.qty = (Number(matchingItem.qty) || 0) + (Number(sourceItem.qty) || 0);
+          const currentTime = timestampMillis(matchingItem.orderedAt);
+          const sourceTime = timestampMillis(sourceItem.orderedAt);
+          if (sourceTime !== null && (currentTime === null || sourceTime < currentTime)) {
+            matchingItem.orderedAt = sourceItem.orderedAt;
+          }
+        } else items.push({ ...sourceItem });
       });
       const total = items.reduce((sum, item) => sum + (Number(item.price) || 0) * (Number(item.qty) || 0), 0);
       const mergedFrom = [...new Set([
@@ -526,12 +580,14 @@ export function startDashboard() {
         return;
       }
       const tableData = change.doc.data();
+      const previousTableData = tablesState[change.doc.id];
       tablesState[change.doc.id] = tableData;
       if (lastSettledBill && change.doc.id === `table_${lastSettledBill.tableNumber}`
         && tableData.status === "occupied" && tableData.items?.length) {
         lastSettledBill = null;
       }
-      if (!initialLoad && change.type === "modified" && tableData.status === "occupied") {
+      if (!initialLoad && change.type === "modified" && tableData.status === "occupied"
+        && hasNewPendingItems(previousTableData, tableData)) {
         pulsedId = change.doc.id;
         playChime();
       }
