@@ -253,6 +253,9 @@ document.getElementById("placeOrderBtn").addEventListener("click", async event =
     const phoneInput = document.getElementById("custPhone").value.trim();
     await setDoc(tableRef, {
       tableNumber: tableNum, status: "occupied", updatedAt: serverTimestamp(),
+      orderStartedAt: existing.status === "occupied"
+        ? existing.orderStartedAt || existing.updatedAt || serverTimestamp()
+        : serverTimestamp(),
       customerName: existing.customerName || nameInput,
       customerPhone: existing.customerPhone || phoneInput,
       mergedFrom: existing.mergedFrom || [],

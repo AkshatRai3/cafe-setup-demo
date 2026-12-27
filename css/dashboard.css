@@ -48,7 +48,29 @@
   .cafe-info-settings { margin: 8px 16px 0; }
 }
 
+.tables-workspace { min-width: 0; }
 .tables-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 14px; }
+.order-queue {
+  margin-top: 20px; padding: 18px; background: var(--surface); border: 1px solid var(--border);
+  border-radius: var(--radius); box-shadow: var(--shadow);
+}
+.queue-heading { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 12px; }
+.queue-heading h2 { font-size: 1.05rem; }
+.queue-heading p, #orderQueueCount { color: var(--muted); font-size: 0.82rem; }
+.queue-list { list-style: none; display: grid; gap: 8px; margin: 0; padding: 0; }
+.queue-list:empty::after { content: "No active orders. New orders will appear here."; color: var(--muted); font-size: 0.88rem; }
+.queue-item {
+  display: grid; grid-template-columns: 34px minmax(0, 1fr) auto; align-items: center; gap: 10px;
+  width: 100%; padding: 10px 12px; text-align: left; background: #fff; border: 1px solid var(--border);
+  border-radius: 8px; cursor: pointer; font: inherit;
+}
+.queue-item:hover { border-color: var(--primary); background: #f9fafb; }
+.queue-position { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: #f3f4f6; font-weight: 800; }
+.queue-order-details { display: grid; gap: 3px; min-width: 0; }
+.queue-order-details strong { font-size: 0.9rem; }
+.queue-order-details small { overflow: hidden; color: var(--muted); text-overflow: ellipsis; white-space: nowrap; }
+.queue-order-meta { display: grid; gap: 3px; text-align: right; white-space: nowrap; }
+.queue-order-meta small { color: var(--muted); }
 .table-card {
   background: var(--surface); border-radius: var(--radius); padding: 18px;
   border: 2px solid var(--border); cursor: pointer; transition: 0.15s ease; box-shadow: var(--shadow);

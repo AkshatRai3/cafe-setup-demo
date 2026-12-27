@@ -54,7 +54,19 @@
     <!-- View 1: Live Tables -->
     <section id="tablesView" class="dash-view">
       <div class="pos-layout">
-        <div class="tables-grid" id="tablesGrid"></div>
+        <div class="tables-workspace">
+          <div class="tables-grid" id="tablesGrid"></div>
+          <section class="order-queue" aria-labelledby="orderQueueTitle">
+            <div class="queue-heading">
+              <div>
+                <h2 id="orderQueueTitle">Order Queue</h2>
+                <p>Oldest orders first</p>
+              </div>
+              <span id="orderQueueCount">0 orders</span>
+            </div>
+            <ol class="queue-list" id="orderQueueList"></ol>
+          </section>
+        </div>
 
         <aside class="order-panel" id="orderPanel">
           <div class="empty-state">Select a table to view or edit its running bill.</div>

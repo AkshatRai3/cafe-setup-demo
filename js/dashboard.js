@@ -146,6 +146,56 @@ function renderTables(pulsedId = null) {
       </div>`;
   }
   grid.innerHTML = html;
+  renderOrderQueue();
+}
+
+function timestampMillis(timestamp) {
+  if (timestamp?.toMillis) return timestamp.toMillis();
+  if (timestamp?.toDate) return timestamp.toDate().getTime();
+  const parsed = timestamp ? new Date(timestamp).getTime() : NaN;
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
+function earliestOrderTimestamp(firstTable, secondTable) {
+  const firstTimestamp = firstTable.orderStartedAt || firstTable.updatedAt;
+  const secondTimestamp = secondTable.orderStartedAt || secondTable.updatedAt;
+  const firstMillis = timestampMillis(firstTimestamp);
+  const secondMillis = timestampMillis(secondTimestamp);
+  if (firstMillis === null) return secondMillis === null ? serverTimestamp() : secondTimestamp;
+  if (secondMillis === null || firstMillis <= secondMillis) return firstTimestamp;
+  return secondTimestamp;
+}
+
+function renderOrderQueue() {
+  const activeOrders = Object.entries(tablesState)
+    .filter(([, data]) => data.status === "occupied" && data.items?.length)
+    .map(([id, data]) => ({
+      number: Number(id.replace("table_", "")),
+      data,
+      placedAt: timestampMillis(data.orderStartedAt) ?? timestampMillis(data.updatedAt) ?? 0
+    }))
+    .sort((a, b) => a.placedAt - b.placedAt || a.number - b.number);
+  const list = document.getElementById("orderQueueList");
+  document.getElementById("orderQueueCount").textContent =
+    `${activeOrders.length} ${activeOrders.length === 1 ? "order" : "orders"}`;
+  list.innerHTML = activeOrders.map(({ number, data, placedAt }, index) => {
+    const items = data.items.map(item => `${item.name} × ${item.qty}`).join(", ");
+    const time = placedAt ? new Date(placedAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : "Time unavailable";
+    return `
+      <li>
+        <button class="queue-item" type="button" onclick="selectTable(${number})" aria-label="Select Table ${number}, queue position ${index + 1}">
+          <span class="queue-position">${index + 1}</span>
+          <span class="queue-order-details">
+            <strong>Table ${number}</strong>
+            <small>${escapeHtml(items)}</small>
+          </span>
+          <span class="queue-order-meta">
+            <strong>₹${Number(data.total) || 0}</strong>
+            <small>${escapeHtml(time)}</small>
+          </span>
+        </button>
+      </li>`;
+  }).join("");
 }
 
 window.selectTable = (num) => {
@@ -232,6 +282,9 @@ window.addManualItem = async () => {
 
   await setDoc(ref, {
     tableNumber: selectedTable, status: "occupied", updatedAt: serverTimestamp(),
+    orderStartedAt: data.status === "occupied"
+      ? data.orderStartedAt || data.updatedAt || serverTimestamp()
+      : serverTimestamp(),
     customerName: data.customerName || "", customerPhone: data.customerPhone || "",
     mergedFrom: data.mergedFrom || [],
     items, total: items.reduce((s, i) => s + i.price * i.qty, 0)
@@ -290,11 +343,12 @@ window.mergeSelectedTable = async () => {
         customerName: target.customerName || source.customerName || "",
         customerPhone: target.customerPhone || source.customerPhone || "",
         mergedFrom,
+        orderStartedAt: earliestOrderTimestamp(target, source),
         updatedAt: serverTimestamp()
       });
       transaction.set(sourceRef, {
         tableNumber: sourceNumber, status: "free", items: [], total: 0,
-        customerName: "", customerPhone: "", updatedAt: serverTimestamp()
+        customerName: "", customerPhone: "", orderStartedAt: null, updatedAt: serverTimestamp()
       });
     });
   } catch (error) {
@@ -309,7 +363,11 @@ window.removeItem = async (idx) => {
   const items = [...data.items];
   items.splice(idx, 1);
   const total = items.reduce((s, i) => s + i.price * i.qty, 0);
-  await setDoc(ref, { ...data, items, total, status: items.length ? "occupied" : "free", updatedAt: serverTimestamp() });
+  await setDoc(ref, {
+    ...data, items, total, status: items.length ? "occupied" : "free",
+    orderStartedAt: items.length ? data.orderStartedAt || data.updatedAt || serverTimestamp() : null,
+    updatedAt: serverTimestamp()
+  });
 };
 
 window.openSettleModal = () => {
@@ -429,7 +487,7 @@ document.getElementById("confirmSettleBtn").addEventListener("click", async even
 
     await setDoc(doc(db, "tables", `table_${tableNumber}`), {
       tableNumber, status: "free", items: [], total: 0,
-      customerName: "", customerPhone: "", updatedAt: serverTimestamp()
+      customerName: "", customerPhone: "", orderStartedAt: null, updatedAt: serverTimestamp()
     });
     lastSettledBill = { ...settledOrder, settledAt: new Date() };
     if (sendBill) {
@@ -463,6 +521,10 @@ export function startDashboard() {
   stopTableListener = onSnapshot(collection(db, "tables"), (snapshot) => {
     let pulsedId = null;
     snapshot.docChanges().forEach(change => {
+      if (change.type === "removed") {
+        delete tablesState[change.doc.id];
+        return;
+      }
       const tableData = change.doc.data();
       tablesState[change.doc.id] = tableData;
       if (lastSettledBill && change.doc.id === `table_${lastSettledBill.tableNumber}`
