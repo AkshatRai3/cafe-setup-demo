@@ -17,7 +17,37 @@ let settlementInProgress = false;
 let dashboardToastTimer = null;
 let menuItems = MENU_ITEMS.map(item => ({ ...item, available: true }));
 
+const GST_SETTINGS_KEY = "cafeTaxSettings";
+const defaultTaxSettings = {
+  cafeName: "",
+  cafeAddress: "",
+  gstin: "",
+  gstRate: 0,
+  priceMode: "exclusive"
+};
+function loadTaxSettings() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(GST_SETTINGS_KEY) || "{}");
+    const gstRate = Number(saved.gstRate);
+    return {
+      cafeName: typeof saved.cafeName === "string" ? saved.cafeName : defaultTaxSettings.cafeName,
+      cafeAddress: typeof saved.cafeAddress === "string" ? saved.cafeAddress : defaultTaxSettings.cafeAddress,
+      gstin: typeof saved.gstin === "string" ? saved.gstin : defaultTaxSettings.gstin,
+      gstRate: [0, 5, 18].includes(gstRate) ? gstRate : defaultTaxSettings.gstRate,
+      priceMode: saved.priceMode === "inclusive" ? "inclusive" : "exclusive"
+    };
+  } catch (error) {
+    console.warn("Could not load the saved GST settings.", error);
+    return { ...defaultTaxSettings };
+  }
+}
+const taxSettings = loadTaxSettings();
 const reviewUrlInput = document.getElementById("googleReviewUrl");
+document.getElementById("cafeName").value = taxSettings.cafeName;
+document.getElementById("cafeAddress").value = taxSettings.cafeAddress;
+document.getElementById("cafeGstin").value = taxSettings.gstin;
+document.getElementById("gstRate").value = String(taxSettings.gstRate);
+document.querySelector(`input[name="taxPriceMode"][value="${taxSettings.priceMode}"]`).checked = true;
 try {
   reviewUrlInput.value = localStorage.getItem("cafeGoogleReviewUrl") || "";
 } catch (error) {
@@ -39,6 +69,28 @@ function showDashboardToast(message) {
   clearTimeout(dashboardToastTimer);
   dashboardToastTimer = setTimeout(() => toast.classList.add("hidden"), 3500);
 }
+
+function saveTaxSettings() {
+  taxSettings.cafeName = document.getElementById("cafeName").value.trim();
+  taxSettings.cafeAddress = document.getElementById("cafeAddress").value.trim();
+  taxSettings.gstin = document.getElementById("cafeGstin").value.trim();
+  taxSettings.gstRate = Number(document.getElementById("gstRate").value);
+  taxSettings.priceMode = document.querySelector("input[name='taxPriceMode']:checked").value;
+  try {
+    localStorage.setItem(GST_SETTINGS_KEY, JSON.stringify(taxSettings));
+  } catch (error) {
+    console.error("Could not save GST settings.", error);
+    showDashboardToast("Could not save GST settings in this browser.");
+  }
+  refreshTaxViews();
+}
+
+["cafeName", "cafeAddress", "cafeGstin", "gstRate"].forEach(id => {
+  document.getElementById(id).addEventListener(id === "gstRate" ? "change" : "input", saveTaxSettings);
+});
+document.querySelectorAll("input[name='taxPriceMode']").forEach(input => {
+  input.addEventListener("change", saveTaxSettings);
+});
 
 async function sendBillWhatsApp(details) {
   try {
@@ -111,33 +163,51 @@ function hasNewPendingItems(previousData, nextData) {
 }
 
 function printSlip(kind, data) {
-  const timestamp = new Date().toLocaleString();
+  const timestamp = data.settledAt?.toDate
+    ? data.settledAt.toDate().toLocaleString()
+    : data.settledAt
+      ? new Date(data.settledAt).toLocaleString()
+      : new Date().toLocaleString();
+  const taxAmounts = getOrderTaxAmounts(data);
+  const cafeName = taxSettings.cafeName || "Brew & Bite Cafe";
+  const invoiceId = data.invoiceId || data.id || Date.now().toString();
   const lines = (data.items || []).map(item => `
     <div class="print-item">
       <span>${escapeHtml(item.name)} × ${item.qty}</span>
-      ${kind === "bill" ? `<strong>₹${Number(item.price) * Number(item.qty)}</strong>` : ""}
+      ${kind === "bill" ? `<strong>₹${formatAmount(Number(item.price) * Number(item.qty))}</strong>` : ""}
     </div>`).join("");
-  const total = Number(data.total) || 0;
   const mergedFrom = (data.mergedFrom || []).map(tableNumber => `Table ${tableNumber}`).join(", ");
   const paymentDetails = data.paymentMode === "Split"
     ? `<p>Payment: Split</p><p>Cash: ₹${Number(data.cashAmount) || 0}</p><p>UPI: ₹${Number(data.upiAmount) || 0}</p>`
     : data.paymentMode
       ? `<p>Payment: ${escapeHtml(data.paymentMode)} — PAID</p>`
       : "<p>Payment: UNPAID — Awaiting settlement</p>";
+  const invoiceTotals = kind === "bill" ? `
+    <div class="print-divider"></div>
+    <div class="print-item"><span>${taxAmounts.inclusive ? "Taxable Subtotal" : "Subtotal"}</span><strong>₹${formatAmount(taxAmounts.subtotal)}</strong></div>
+    ${taxAmounts.gstRate > 0 ? `
+      <div class="print-item"><span>CGST (${taxAmounts.gstRate / 2}%)</span><strong>₹${formatAmount(taxAmounts.cgst)}</strong></div>
+      <div class="print-item"><span>SGST (${taxAmounts.gstRate / 2}%)</span><strong>₹${formatAmount(taxAmounts.sgst)}</strong></div>
+      <div class="print-item"><span>GST Total</span><strong>₹${formatAmount(taxAmounts.taxTotal)}</strong></div>
+      ${taxAmounts.inclusive ? "<p>GST included in menu prices</p>" : ""}` : ""}
+    <div class="print-divider"></div>
+    <div class="print-item print-total"><strong>Grand Total</strong><strong>₹${formatAmount(taxAmounts.grandTotal)}</strong></div>
+    ${paymentDetails}` : "";
   document.getElementById("printSlip").innerHTML = `
     <article class="thermal-slip">
-      <h1>Brew &amp; Bite Cafe</h1>
-      <p>${kind === "kot" ? "KITCHEN ORDER TICKET" : "CUSTOMER BILL"}</p>
+      <h1>${escapeHtml(cafeName)}</h1>
+      ${taxSettings.cafeAddress ? `<p class="invoice-address">${escapeHtml(taxSettings.cafeAddress)}</p>` : ""}
+      ${kind === "bill" && taxAmounts.gstRate > 0 && taxSettings.gstin
+        ? `<p>GSTIN: ${escapeHtml(taxSettings.gstin)}</p>` : ""}
+      <p>${kind === "kot" ? "KITCHEN ORDER TICKET" : taxAmounts.gstRate > 0 ? "TAX INVOICE" : "CUSTOMER BILL"}</p>
       <div class="print-divider"></div>
       <p>Table: ${selectedTable}</p>
       <p>${escapeHtml(timestamp)}</p>
+      ${kind === "bill" ? `<p>Invoice #: ${escapeHtml(String(invoiceId).slice(0, 10).toUpperCase())}</p>` : ""}
       ${kind === "bill" && mergedFrom ? `<p>Merged from: ${escapeHtml(mergedFrom)}</p>` : ""}
       <div class="print-divider"></div>
       ${lines || "<p>No items</p>"}
-      ${kind === "bill" ? `
-        <div class="print-divider"></div>
-        <div class="print-item print-total"><strong>Grand Total</strong><strong>₹${total}</strong></div>
-        ${paymentDetails}` : ""}
+      ${invoiceTotals}
       <div class="print-divider"></div>
       <p>Thank you!</p>
     </article>`;
@@ -176,13 +246,14 @@ function renderTables(pulsedId = null) {
   for (let i = 1; i <= TOTAL_TABLES; i++) {
     const id = `table_${i}`;
     const data = tablesState[id] || { status: "free", total: 0, items: [] };
+    const amounts = calculateTaxAmounts(data.items || []);
     const isOcc = data.status === "occupied";
     html += `
       <div class="table-card ${isOcc ? "occupied" : ""} ${selectedTable === i ? "selected" : ""} ${pulsedId === id ? "pulse" : ""}"
            onclick="selectTable(${i})">
         <h3>Table ${i}</h3>
         <span class="status-label">${isOcc ? "Occupied" : "Free"}</span>
-        <div class="table-amount">₹${data.total || 0}</div>
+        <div class="table-amount">₹${formatAmount(amounts.grandTotal)}</div>
       </div>`;
   }
   grid.innerHTML = html;
@@ -221,6 +292,7 @@ function renderOrderQueue() {
   list.innerHTML = activeOrders.map(({ number, data, placedAt }, index) => {
     const items = data.items.map(item => `${item.name} × ${item.qty}`).join(", ");
     const time = placedAt ? new Date(placedAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : "Time unavailable";
+    const grandTotal = calculateTaxAmounts(data.items).grandTotal;
     return `
       <li>
         <button class="queue-item" type="button" onclick="selectTable(${number})" aria-label="Select Table ${number}, queue position ${index + 1}">
@@ -230,7 +302,7 @@ function renderOrderQueue() {
             <small>${escapeHtml(items)}</small>
           </span>
           <span class="queue-order-meta">
-            <strong>₹${Number(data.total) || 0}</strong>
+            <strong>₹${formatAmount(grandTotal)}</strong>
             <small>${escapeHtml(time)}</small>
           </span>
         </button>
@@ -248,6 +320,7 @@ function renderOrderPanel() {
   const panel = document.getElementById("orderPanel");
   if (!selectedTable) return;
   const data = tablesState[`table_${selectedTable}`] || { items: [], total: 0, customerName: "", customerPhone: "" };
+  const billAmounts = calculateTaxAmounts(data.items || []);
   const availableMenu = menuItems.filter(item => item.available !== false);
   const menuOptions = availableMenu.map(item =>
     `<option value="${escapeHtml(item.id)}">${escapeHtml(item.name)} (₹${item.price})</option>`
@@ -256,7 +329,7 @@ function renderOrderPanel() {
     .filter(([tableId, table]) => table.status === "occupied" && Number(tableId.replace("table_", "")) !== selectedTable)
     .map(([tableId, table]) => ({
       number: Number(tableId.replace("table_", "")),
-      total: Number(table.total) || 0
+      total: calculateTaxAmounts(table.items || []).grandTotal
     }))
     .sort((a, b) => a.number - b.number);
   const hasItems = Boolean(data.items?.length);
@@ -289,7 +362,8 @@ function renderOrderPanel() {
       <select id="manualItemSelect" ${!availableMenu.length ? "disabled" : ""}>${menuOptions}</select>
       <button class="btn btn-primary btn-sm" ${!availableMenu.length ? "disabled" : ""} onclick="addManualItem()">+ Add</button>
     </div>
-    <div class="panel-total"><span>Total</span><span>₹${data.total || 0}</span></div>
+    <div class="tax-breakdown">${taxBreakdownMarkup(billAmounts)}</div>
+    <div class="panel-total"><span>Grand Total</span><span>₹${formatAmount(billAmounts.grandTotal)}</span></div>
     <button class="btn btn-success" style="width:100%" ${!data.items?.length ? "disabled" : ""} onclick="openSettleModal()">
       Settle & Clear Table
     </button>
@@ -298,7 +372,7 @@ function renderOrderPanel() {
         <select id="mergeSourceSelect" ${!occupiedTables.length ? "disabled" : ""}>
           ${occupiedTables.length
             ? `<option value="">Select occupied table</option>${occupiedTables.map(table =>
-              `<option value="${table.number}">Table ${table.number} (₹${table.total})</option>`
+              `<option value="${table.number}">Table ${table.number} (₹${formatAmount(table.total)})</option>`
             ).join("")}`
             : `<option value="">No other occupied tables</option>`}
         </select>
@@ -426,15 +500,17 @@ window.removeItem = async (idx) => {
 
 window.openSettleModal = () => {
   const data = tablesState[`table_${selectedTable}`];
+  const billAmounts = calculateTaxAmounts(data.items || []);
   document.getElementById("settleTitle").textContent = `Settle Table ${selectedTable}`;
-  document.getElementById("settleAmount").textContent = `₹${data.total}`;
+  document.getElementById("settleAmount").textContent = `₹${formatAmount(billAmounts.grandTotal)}`;
+  document.getElementById("settleTaxBreakdown").innerHTML = taxBreakdownMarkup(billAmounts);
   document.getElementById("settleCustName").value = data.customerName || "";
   document.getElementById("settleCustPhone").value = data.customerPhone || "";
   document.getElementById("sendBillWhatsApp").checked = true;
   updateWhatsAppBillOption();
   document.querySelector("input[name='payMode'][value='UPI']").checked = true;
   document.getElementById("cashAmountInput").value = "0";
-  document.getElementById("upiAmountInput").value = (Number(data.total) || 0).toFixed(2);
+  document.getElementById("upiAmountInput").value = formatAmount(billAmounts.grandTotal);
   document.getElementById("settleError").textContent = "";
   document.getElementById("splitPaymentError").textContent = "";
   updateSplitPayment();
@@ -452,6 +528,73 @@ function roundMoney(value) {
   return Math.round((Number(value) + Number.EPSILON) * 100) / 100;
 }
 
+function calculateTaxAmounts(items, settings = taxSettings) {
+  const itemAmount = roundMoney((items || []).reduce((sum, item) =>
+    sum + (Number(item.price) || 0) * (Number(item.qty) || 0), 0));
+  const gstRate = Number(settings.gstRate) || 0;
+  const inclusive = settings.priceMode === "inclusive" && gstRate > 0;
+  const subtotal = inclusive
+    ? roundMoney(itemAmount / (1 + gstRate / 100))
+    : itemAmount;
+  const grandTotal = inclusive
+    ? itemAmount
+    : roundMoney(subtotal * (1 + gstRate / 100));
+  const taxTotal = roundMoney(grandTotal - subtotal);
+  const cgst = roundMoney(taxTotal / 2);
+  const sgst = roundMoney(taxTotal - cgst);
+  return { subtotal, gstRate, cgst, sgst, taxTotal, grandTotal, inclusive };
+}
+
+function formatAmount(value) {
+  return roundMoney(value).toFixed(2);
+}
+
+function taxBreakdownMarkup(amounts) {
+  const taxRows = amounts.gstRate > 0 ? `
+    <div><span>CGST (${amounts.gstRate / 2}%)</span><span>₹${formatAmount(amounts.cgst)}</span></div>
+    <div><span>SGST (${amounts.gstRate / 2}%)</span><span>₹${formatAmount(amounts.sgst)}</span></div>
+    <div class="tax-total-row"><span>GST Total</span><span>₹${formatAmount(amounts.taxTotal)}</span></div>
+    ${amounts.inclusive ? `<small>GST included in menu prices</small>` : ""}` : "";
+  return `
+    <div><span>${amounts.inclusive ? "Taxable Subtotal" : "Subtotal"}</span><span>₹${formatAmount(amounts.subtotal)}</span></div>
+    ${taxRows}`;
+}
+
+function getOrderTaxAmounts(order) {
+  if (order.gstRate !== undefined && order.subtotal !== undefined
+    && order.cgst !== undefined && order.sgst !== undefined && order.taxTotal !== undefined) {
+    return {
+      subtotal: Number(order.subtotal) || 0,
+      gstRate: Number(order.gstRate) || 0,
+      cgst: Number(order.cgst) || 0,
+      sgst: Number(order.sgst) || 0,
+      taxTotal: Number(order.taxTotal) || 0,
+      grandTotal: Number(order.total) || 0,
+      inclusive: order.taxPriceMode === "inclusive"
+    };
+  }
+  if (order.paymentMode || order.settledAt) {
+    const amounts = calculateTaxAmounts(order.items, { gstRate: 0, priceMode: "exclusive" });
+    amounts.subtotal = Number(order.subtotal ?? order.total) || amounts.subtotal;
+    amounts.grandTotal = Number(order.total) || amounts.grandTotal;
+    return amounts;
+  }
+  return calculateTaxAmounts(order.items);
+}
+
+function refreshTaxViews() {
+  renderTables();
+  if (selectedTable) renderOrderPanel();
+  const modal = document.getElementById("settleModal");
+  if (!modal.classList.contains("hidden") && selectedTable) {
+    const data = tablesState[`table_${selectedTable}`] || { items: [] };
+    const amounts = calculateTaxAmounts(data.items);
+    document.getElementById("settleAmount").textContent = `₹${formatAmount(amounts.grandTotal)}`;
+    document.getElementById("settleTaxBreakdown").innerHTML = taxBreakdownMarkup(amounts);
+    updateSplitPayment();
+  }
+}
+
 function updateSplitPayment(changedInput = null) {
   const isSplit = document.querySelector("input[name='payMode']:checked").value === "Split";
   const splitFields = document.getElementById("splitPaymentFields");
@@ -466,7 +609,7 @@ function updateSplitPayment(changedInput = null) {
     return true;
   }
 
-  const due = roundMoney(tablesState[`table_${selectedTable}`]?.total || 0);
+  const due = calculateTaxAmounts(tablesState[`table_${selectedTable}`]?.items || []).grandTotal;
   if (changedInput === cashInput) {
     upiInput.value = String(Math.max(0, roundMoney(due - (Number(cashInput.value) || 0))));
   } else if (changedInput === upiInput) {
@@ -485,9 +628,9 @@ function updateSplitPayment(changedInput = null) {
 document.querySelectorAll("input[name='payMode']").forEach(input => {
   input.addEventListener("change", () => {
     if (input.value === "Split") {
-      const due = roundMoney(tablesState[`table_${selectedTable}`]?.total || 0);
+      const due = calculateTaxAmounts(tablesState[`table_${selectedTable}`]?.items || []).grandTotal;
       document.getElementById("cashAmountInput").value = "0";
-      document.getElementById("upiAmountInput").value = String(due);
+      document.getElementById("upiAmountInput").value = formatAmount(due);
     }
     updateSplitPayment();
   });
@@ -503,7 +646,8 @@ document.getElementById("confirmSettleBtn").addEventListener("click", async even
   const payMode = document.querySelector("input[name='payMode']:checked").value;
   if (payMode === "Split" && !updateSplitPayment()) return;
 
-  const total = roundMoney(data.total);
+  const billAmounts = calculateTaxAmounts(data.items);
+  const total = billAmounts.grandTotal;
   const cashAmount = payMode === "Cash" ? total
     : payMode === "UPI" ? 0
       : roundMoney(document.getElementById("cashAmountInput").value);
@@ -520,14 +664,22 @@ document.getElementById("confirmSettleBtn").addEventListener("click", async even
   error.textContent = "";
   try {
     const settledOrder = {
-      tableNumber, items: data.items, total,
+      tableNumber, items: data.items,
+      subtotal: billAmounts.subtotal,
+      gstRate: billAmounts.gstRate,
+      cgst: billAmounts.cgst,
+      sgst: billAmounts.sgst,
+      taxTotal: billAmounts.taxTotal,
+      taxPriceMode: billAmounts.inclusive ? "inclusive" : "exclusive",
+      total,
       paymentMode: payMode, cashAmount, upiAmount,
       customerName: name, customerPhone: phone,
       mergedFrom: data.mergedFrom || []
     };
-    await addDoc(collection(db, "orders_history"), {
+    const invoiceDocument = await addDoc(collection(db, "orders_history"), {
       ...settledOrder, settledAt: serverTimestamp()
     });
+    settledOrder.invoiceId = invoiceDocument.id;
 
     if (phone.length === 10) {
       const custRef = doc(db, "customers", phone);

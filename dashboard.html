@@ -47,9 +47,26 @@
 
     <details class="cafe-info-settings">
       <summary>Settings / Cafe Info</summary>
+      <label for="cafeName">Cafe Name</label>
+      <input id="cafeName" type="text" maxlength="120" placeholder="Brew & Bite Cafe" />
+      <label for="cafeAddress">Address</label>
+      <textarea id="cafeAddress" rows="2" maxlength="300" placeholder="Cafe address for invoices"></textarea>
+      <label for="cafeGstin">GSTIN</label>
+      <input id="cafeGstin" type="text" maxlength="15" placeholder="09ABCDE1234F1Z5" />
+      <label for="gstRate">Tax Mode / GST Slab</label>
+      <select id="gstRate">
+        <option value="0">No GST (0%)</option>
+        <option value="5">5% GST (2.5% CGST + 2.5% SGST)</option>
+        <option value="18">18% GST (9% CGST + 9% SGST)</option>
+      </select>
+      <fieldset class="tax-price-mode">
+        <legend>Prices are</legend>
+        <label><input type="radio" name="taxPriceMode" value="exclusive" checked /> Tax Exclusive (+ GST added on bill)</label>
+        <label><input type="radio" name="taxPriceMode" value="inclusive" /> Tax Inclusive (GST included in menu price)</label>
+      </fieldset>
       <label for="googleReviewUrl">Google Review URL</label>
       <input id="googleReviewUrl" type="url" placeholder="https://g.page/r/.../review" />
-      <small>Saved in this browser and included with WhatsApp bills.</small>
+      <small>Saved in this browser. Cafe details and GST settings are used on receipts.</small>
     </details>
 
     <!-- View 1: Live Tables -->
@@ -152,6 +169,7 @@
             <option value="month">This Month</option>
           </select>
           <button class="btn btn-outline" id="refreshReportsBtn">Refresh</button>
+          <button class="btn btn-primary" id="exportReportsCsvBtn">Export CSV</button>
         </div>
       </div>
       <p class="form-message" id="reportsMessage" role="status" aria-live="polite"></p>
@@ -209,6 +227,7 @@
         </div>
         <div class="settle-body">
           <p class="grand-total-display">Amount Due: <strong id="settleAmount">₹0</strong></p>
+          <div class="settle-tax-breakdown" id="settleTaxBreakdown"></div>
           <label>Payment Mode</label>
           <div class="payment-options">
             <label><input type="radio" name="payMode" value="UPI" checked /> UPI</label>

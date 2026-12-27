@@ -5,6 +5,7 @@ import {
 
 let reportsActive = false;
 let loading = false;
+let filteredOrders = [];
 
 function startOfDay(date) {
   return new Date(date.getFullYear(), date.getMonth(), date.getDate());
@@ -123,6 +124,64 @@ function renderReports(current, previous, label, comparisonLabel) {
     : `<tr><td colspan="3" class="empty-state">No settled item sales for this range.</td></tr>`;
 }
 
+function csvCell(value) {
+  let text = String(value ?? "");
+  if (/^[\s]*[=+\-@]/.test(text)) text = `'${text}`;
+  return `"${text.replace(/"/g, '""')}"`;
+}
+
+function localDateStamp(date) {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
+function exportCsv() {
+  const message = document.getElementById("reportsMessage");
+  if (!filteredOrders.length) {
+    message.textContent = "No settled orders in the selected date range to export.";
+    return;
+  }
+
+  const headers = [
+    "Date", "Invoice ID", "Table", "Customer Name", "Phone", "Subtotal", "GST Rate %",
+    "CGST", "SGST", "Grand Total", "Payment Mode", "Cash Amount", "UPI Amount"
+  ];
+  const rows = filteredOrders.map(order => {
+    const settledAt = toDate(order.settledAt);
+    const invoiceId = order.id || order.invoiceId
+      || `table-${order.tableNumber}-${settledAt?.getTime() || ""}`;
+    return [
+      settledAt?.toLocaleString() || "",
+      invoiceId,
+      order.tableNumber ?? "",
+      order.customerName || "",
+      order.customerPhone || "",
+      Number(order.subtotal ?? order.total) || 0,
+      Number(order.gstRate) || 0,
+      Number(order.cgst) || 0,
+      Number(order.sgst) || 0,
+      Number(order.total) || 0,
+      order.paymentMode || "",
+      Number(order.cashAmount) || 0,
+      Number(order.upiAmount) || 0
+    ];
+  });
+  const csv = `\uFEFF${[headers, ...rows].map(row => row.map(csvCell).join(",")).join("\r\n")}`;
+  const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
+  const objectUrl = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  const range = document.getElementById("reportRange").value;
+  link.href = objectUrl;
+  link.download = `rai-solutions-sales-${range}-${localDateStamp(new Date())}.csv`;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+  message.textContent = `Exported ${filteredOrders.length} settled bill${filteredOrders.length === 1 ? "" : "s"}.`;
+}
+
 function escapeHtml(value = "") {
   return String(value).replace(/[&<>"']/g, character => ({
     "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
@@ -134,9 +193,12 @@ async function loadReports() {
   loading = true;
   const message = document.getElementById("reportsMessage");
   const refreshButton = document.getElementById("refreshReportsBtn");
+  const exportButton = document.getElementById("exportReportsCsvBtn");
   const rangeSelect = document.getElementById("reportRange");
   refreshButton.disabled = true;
+  exportButton.disabled = true;
   rangeSelect.disabled = true;
+  filteredOrders = [];
   message.textContent = "Loading report…";
   const { start, end, compareStart, compareEnd, label } = getPeriods(
     rangeSelect.value
@@ -149,9 +211,10 @@ async function loadReports() {
       where("settledAt", "<", Timestamp.fromDate(end))
     );
     const snapshot = await getDocs(ordersQuery);
-    const orders = snapshot.docs.map(orderDoc => orderDoc.data());
+    const orders = snapshot.docs.map(orderDoc => ({ ...orderDoc.data(), id: orderDoc.id }));
     const currentOrders = orders.filter(order => inRange(toDate(order.settledAt), start, end));
     const previousOrders = orders.filter(order => inRange(toDate(order.settledAt), compareStart, compareEnd));
+    filteredOrders = currentOrders;
     renderReports(
       summarize(currentOrders), summarize(previousOrders), label,
       label === "Today" ? "same day last week" : "previous period"
@@ -163,6 +226,7 @@ async function loadReports() {
   } finally {
     loading = false;
     refreshButton.disabled = false;
+    exportButton.disabled = false;
     rangeSelect.disabled = false;
   }
 }
@@ -172,6 +236,7 @@ document.addEventListener("dashboard:view", event => {
 });
 document.getElementById("refreshReportsBtn").addEventListener("click", loadReports);
 document.getElementById("reportRange").addEventListener("change", loadReports);
+document.getElementById("exportReportsCsvBtn").addEventListener("click", exportCsv);
 
 export function startReports() {
   reportsActive = true;
