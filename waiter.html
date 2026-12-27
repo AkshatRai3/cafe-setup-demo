@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#111827" />
+  <title>Waiter Quick Order — Brew & Bite</title>
+  <link rel="stylesheet" href="css/waiter.css" />
+</head>
+<body>
+  <section id="waiterSignIn" class="waiter-sign-in">
+    <form class="waiter-login-card" id="waiterEmailSignInForm">
+      <h1>Brew &amp; Bite</h1>
+      <p>Waiter Quick-Order</p>
+      <button class="waiter-button secondary" type="button" id="waiterGoogleSignInBtn">Continue with Google</button>
+      <div class="auth-divider"><span>or</span></div>
+      <label for="waiterLoginEmail">Email</label>
+      <input id="waiterLoginEmail" type="email" autocomplete="username" required />
+      <label for="waiterLoginPassword">Password</label>
+      <input id="waiterLoginPassword" type="password" autocomplete="current-password" required />
+      <button class="waiter-button primary" id="waiterEmailSignInBtn" type="submit">Sign in</button>
+      <p id="waiterAuthMessage" class="waiter-message" role="status" aria-live="polite"></p>
+    </form>
+  </section>
+
+  <div id="waiterApp" class="waiter-app hidden">
+    <header class="waiter-header">
+      <div>
+        <p class="eyebrow">BREW &amp; BITE</p>
+        <h1>Waiter Quick-Order</h1>
+      </div>
+      <div class="header-actions">
+        <span class="network-status" id="networkStatus" role="status">Online</span>
+        <a class="waiter-button secondary" href="dashboard.html">Dashboard</a>
+        <button class="waiter-button secondary" id="waiterSignOutBtn" type="button">Sign out</button>
+      </div>
+    </header>
+
+    <main>
+      <section id="tablePickerScreen" class="waiter-screen">
+        <div class="screen-heading">
+          <h2>Select a table</h2>
+          <span id="tablePickerStatus" aria-live="polite"></span>
+        </div>
+        <div class="waiter-table-grid" id="waiterTableGrid"></div>
+      </section>
+
+      <section id="quickMenuScreen" class="waiter-screen hidden">
+        <div class="quick-menu-heading">
+          <button type="button" class="back-button" id="backToTablesBtn">← Tables</button>
+          <div>
+            <p class="eyebrow">ORDERING FOR</p>
+            <h2 id="selectedTableTitle">Table</h2>
+          </div>
+        </div>
+        <label class="search-wrap" for="waiterMenuSearch">
+          <span>Search menu</span>
+          <input id="waiterMenuSearch" type="search" placeholder="Search items..." autocomplete="off" />
+        </label>
+        <nav class="category-pills" id="waiterCategories" aria-label="Menu categories"></nav>
+        <section class="waiter-menu-grid" id="waiterMenuGrid" aria-label="Menu items"></section>
+      </section>
+    </main>
+
+    <div class="waiter-cart-bar hidden" id="waiterCartBar">
+      <div>
+        <strong id="waiterCartCount">0 items</strong>
+        <span id="waiterCartTotal">₹0.00</span>
+      </div>
+      <button class="waiter-button primary send-order-button" type="button" id="sendWaiterOrderBtn">
+        Send to Table &amp; Kitchen
+      </button>
+    </div>
+
+    <div class="waiter-modal-backdrop hidden" id="waiterCustomizeModal">
+      <section class="waiter-modal" role="dialog" aria-modal="true" aria-labelledby="waiterCustomizeTitle">
+        <header class="modal-heading">
+          <h2 id="waiterCustomizeTitle">Customize Item</h2>
+          <button type="button" class="modal-close" data-close-waiter-modal aria-label="Close">&times;</button>
+        </header>
+        <div id="waiterCustomizeOptions"></div>
+        <button class="waiter-button primary add-custom-item" type="button" id="waiterAddCustomItemBtn">Add to Cart</button>
+      </section>
+    </div>
+    <div class="waiter-toast hidden" id="waiterToast" role="status" aria-live="polite"></div>
+  </div>
+  <script type="module" src="js/waiter.js"></script>
+</body>
+</html>

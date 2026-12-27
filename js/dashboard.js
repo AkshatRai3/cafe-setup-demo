@@ -2,14 +2,19 @@ import { auth, db } from "./firebase-config.js";
 import { MENU_ITEMS } from "./menu-data.js";
 import { subscribeMenu } from "./menu-manager.js";
 import {
-  collection, doc, getDoc, setDoc, addDoc, onSnapshot, serverTimestamp, increment, runTransaction
+  arrayUnion, collection, doc, getDoc, setDoc, addDoc, onSnapshot, serverTimestamp,
+  increment, runTransaction, writeBatch
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+import {
+  decrementStockInOfflineBatch, decrementStockInTransaction
+} from "./stock-utils.js";
 
 const TOTAL_TABLES = 12;
 let tablesState = {};
 let selectedTable = null;
 let soundOn = true;
 let initialLoad = true;
+let tablesLoaded = false;
 let stopTableListener = null;
 let stopMenuSubscription = null;
 let lastSettledBill = null;
@@ -91,6 +96,18 @@ function saveTaxSettings() {
 document.querySelectorAll("input[name='taxPriceMode']").forEach(input => {
   input.addEventListener("change", saveTaxSettings);
 });
+
+function updateNetworkStatus() {
+  const status = document.getElementById("networkStatus");
+  if (!status) return;
+  const online = navigator.onLine;
+  status.textContent = online ? "Online" : "Offline · queued locally";
+  status.classList.toggle("offline", !online);
+  status.setAttribute("aria-label", online ? "Online" : "Offline; writes will sync when connected");
+}
+window.addEventListener("online", updateNetworkStatus);
+window.addEventListener("offline", updateNetworkStatus);
+updateNetworkStatus();
 
 async function sendBillWhatsApp(details) {
   try {
@@ -321,7 +338,9 @@ function renderOrderPanel() {
   if (!selectedTable) return;
   const data = tablesState[`table_${selectedTable}`] || { items: [], total: 0, customerName: "", customerPhone: "" };
   const billAmounts = calculateTaxAmounts(data.items || []);
-  const availableMenu = menuItems.filter(item => item.available !== false);
+  const availableMenu = menuItems.filter(item =>
+    item.available !== false && !(typeof item.stockCount === "number" && item.stockCount <= 0)
+  );
   const menuOptions = availableMenu.map(item =>
     `<option value="${escapeHtml(item.id)}">${escapeHtml(item.name)} (₹${item.price})</option>`
   ).join("");
@@ -387,28 +406,74 @@ function renderOrderPanel() {
 }
 
 window.addManualItem = async () => {
+  const tableNumber = selectedTable;
+  if (!tableNumber) return;
   const select = document.getElementById("manualItemSelect");
   const id = select.value;
   const menuItem = menuItems.find(m => m.id === id) || MENU_ITEMS.find(m => m.id === id);
-  if (!menuItem || menuItem.available === false) return;
-  const ref = doc(db, "tables", `table_${selectedTable}`);
-  const data = tablesState[`table_${selectedTable}`] || { items: [], customerName: "", customerPhone: "" };
-  const items = [...(data.items || [])];
-  items.push({
+  if (!menuItem || menuItem.available === false
+    || (typeof menuItem.stockCount === "number" && menuItem.stockCount <= 0)) return;
+  const ref = doc(db, "tables", `table_${tableNumber}`);
+  const orderLine = {
     id, name: menuItem.name, price: menuItem.price, qty: 1, addedBy: "manager",
     station: menuItem.station || "Kitchen", status: "pending", orderedAt: Date.now(),
     orderItemId: createOrderItemId()
-  });
+  };
+  const appendOfflineOrder = async () => {
+    if (!tablesLoaded) throw new Error("Wait for the table list to load before ordering offline.");
+    const data = tablesState[`table_${tableNumber}`] || { status: "free" };
+    const batch = writeBatch(db);
+    decrementStockInOfflineBatch(batch, [orderLine], menuItems);
+    batch.set(ref, {
+      tableNumber,
+      status: "occupied",
+      orderStartedAt: data.status === "occupied"
+        ? data.orderStartedAt || data.updatedAt || serverTimestamp()
+        : serverTimestamp(),
+      customerName: data.customerName || "",
+      customerPhone: data.customerPhone || "",
+      items: arrayUnion(orderLine),
+      total: increment(orderLine.price * orderLine.qty),
+      updatedAt: serverTimestamp()
+    }, { merge: true });
+    await batch.commit();
+  };
 
-  await setDoc(ref, {
-    tableNumber: selectedTable, status: "occupied", updatedAt: serverTimestamp(),
-    orderStartedAt: data.status === "occupied"
-      ? data.orderStartedAt || data.updatedAt || serverTimestamp()
-      : serverTimestamp(),
-    customerName: data.customerName || "", customerPhone: data.customerPhone || "",
-    mergedFrom: data.mergedFrom || [],
-    items, total: items.reduce((s, i) => s + i.price * i.qty, 0)
-  });
+  try {
+    if (!navigator.onLine) {
+      await appendOfflineOrder();
+      showDashboardToast("Order queued offline; it will sync when connection returns.");
+      return;
+    }
+    try {
+      await runTransaction(db, async transaction => {
+        const snapshot = await transaction.get(ref);
+        const data = snapshot.exists() ? snapshot.data() : { items: [], status: "free" };
+        await decrementStockInTransaction(transaction, [orderLine]);
+        const items = [...(data.items || []), orderLine];
+        transaction.set(ref, {
+          tableNumber,
+          status: "occupied",
+          updatedAt: serverTimestamp(),
+          orderStartedAt: data.status === "occupied"
+            ? data.orderStartedAt || data.updatedAt || serverTimestamp()
+            : serverTimestamp(),
+          customerName: data.customerName || "",
+          customerPhone: data.customerPhone || "",
+          mergedFrom: data.mergedFrom || [],
+          items,
+          total: items.reduce((sum, item) => sum + item.price * item.qty, 0)
+        });
+      });
+    } catch (error) {
+      if (!["unavailable", "deadline-exceeded"].includes(error?.code)) throw error;
+      await appendOfflineOrder();
+      showDashboardToast("Order queued offline; it will sync when connection returns.");
+    }
+  } catch (error) {
+    console.error("Could not add the manual order.", error);
+    showDashboardToast(`Could not add item: ${error.message}`);
+  }
 };
 
 window.printTableKOT = () => {
@@ -745,6 +810,7 @@ export function startDashboard() {
       }
     });
     initialLoad = false;
+    tablesLoaded = true;
     renderTables(pulsedId);
     if (selectedTable) renderOrderPanel();
   });
@@ -753,6 +819,7 @@ export function startDashboard() {
 export function stopDashboard() {
   stopTableListener?.();
   stopTableListener = null;
+  tablesLoaded = false;
   stopMenuSubscription?.();
   stopMenuSubscription = null;
 }

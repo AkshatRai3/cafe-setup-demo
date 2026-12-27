@@ -1,8 +1,11 @@
 import { db } from "./firebase-config.js";
 import { MENU_ITEMS } from "./menu-data.js";
 import {
-  collection, doc, getDoc, onSnapshot, serverTimestamp, setDoc
+  arrayUnion, collection, doc, increment, onSnapshot, runTransaction, serverTimestamp, writeBatch
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+import {
+  decrementStockInOfflineBatch, decrementStockInTransaction, reconcileExhaustedStock
+} from "./stock-utils.js";
 
 const params = new URLSearchParams(window.location.search);
 const tableNum = parseInt(params.get("table"), 10) || 1;
@@ -12,6 +15,7 @@ let activeCategory = "All";
 let cart = {};
 let menuItems = MENU_ITEMS.map(item => withDefaultVariant({ ...item, available: true, addons: [] }));
 let liveTableData = { items: [], total: 0 };
+let liveTableDataLoaded = false;
 let customizingItemId = null;
 
 function escapeHtml(value = "") {
@@ -30,6 +34,10 @@ function withDefaultVariant(item) {
 function createOrderItemId() {
   return globalThis.crypto?.randomUUID?.()
     || `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+}
+
+function stockIsOut(item) {
+  return item.available === false || (typeof item.stockCount === "number" && item.stockCount <= 0);
 }
 
 function formatPrice(value) {
@@ -69,7 +77,7 @@ function renderMenu() {
   }
   grid.innerHTML = filtered.map(item => {
     const qty = Object.values(cart).filter(entry => entry.id === item.id).reduce((sum, entry) => sum + entry.qty, 0);
-    const soldOut = item.available === false;
+    const soldOut = stockIsOut(item);
     const variants = Array.isArray(item.variants) ? item.variants : [];
     const priceDisplay = variants.length
       ? `<div class="variant-prices">${variants.map(variant => `
@@ -81,6 +89,7 @@ function renderMenu() {
       <article class="menu-card ${soldOut ? "sold-out" : ""}">
         <div class="menu-info">
           <h3>${escapeHtml(item.name)} ${soldOut ? `<span class="sold-out-badge">Sold Out</span>` : ""}</h3>
+          ${typeof item.stockCount === "number" && !soldOut ? `<small class="stock-badge">${item.stockCount} left</small>` : ""}
           ${variants.length ? priceDisplay : ""}
           <p>${escapeHtml(item.desc || "")}</p>
           ${variants.length ? "" : priceDisplay}
@@ -106,6 +115,10 @@ function updateCartBar() {
   document.getElementById("cartCount").textContent = `${count} item${count !== 1 ? "s" : ""}`;
   document.getElementById("cartSubtotal").textContent = `₹${subtotal}`;
   document.getElementById("cartBar").classList.toggle("hidden", count === 0);
+}
+
+function isNetworkUnavailable(error) {
+  return ["unavailable", "deadline-exceeded"].includes(error?.code);
 }
 
 function decrementItem(id) {
@@ -197,14 +210,14 @@ document.getElementById("menuGrid").addEventListener("click", event => {
   if (!addButton || addButton.disabled) return;
   const id = decodeURIComponent(addButton.dataset.add);
   const item = menuItems.find(menuItem => menuItem.id === id);
-  if (!item || item.available === false) return;
+  if (!item || stockIsOut(item)) return;
   if (item.variants?.length || item.addons?.length) openCustomize(item);
   else addToCart(item, null, []);
 });
 
 document.getElementById("confirmCustomizeBtn").addEventListener("click", () => {
   const item = menuItems.find(menuItem => menuItem.id === customizingItemId);
-  if (!item || item.available === false) {
+  if (!item || stockIsOut(item)) {
     document.getElementById("customizeModal").classList.add("hidden");
     showToast("This item is no longer available.");
     return;
@@ -235,48 +248,78 @@ document.getElementById("placeOrderBtn").addEventListener("click", async event =
   try {
     const unavailableItem = Object.values(cart).find(entry => {
       const currentItem = menuItems.find(menuItem => menuItem.id === entry.id);
-      return !currentItem || currentItem.available === false;
+      return !currentItem || stockIsOut(currentItem);
     });
     if (unavailableItem) {
       showToast(`${unavailableItem.name} is sold out. Remove it before ordering.`);
       return;
     }
 
-    const snap = await getDoc(tableRef);
-    const existing = snap.exists() ? snap.data() : { items: [], customerName: "", customerPhone: "" };
     const orderedAt = Date.now();
-    const merged = [
-      ...(existing.items || []),
-      ...Object.values(cart).map(entry => {
-        const menuItem = menuItems.find(item => item.id === entry.id);
-        return {
-          ...entry,
-          station: menuItem?.station || "Kitchen",
-          status: "pending",
-          orderedAt,
-          orderItemId: createOrderItemId()
-        };
-      })
-    ];
-
-    const total = merged.reduce((sum, item) => sum + item.price * item.qty, 0);
     const nameInput = document.getElementById("custName").value.trim();
     const phoneInput = document.getElementById("custPhone").value.trim();
-    await setDoc(tableRef, {
-      tableNumber: tableNum, status: "occupied", updatedAt: serverTimestamp(),
-      orderStartedAt: existing.status === "occupied"
-        ? existing.orderStartedAt || existing.updatedAt || serverTimestamp()
-        : serverTimestamp(),
-      customerName: existing.customerName || nameInput,
-      customerPhone: existing.customerPhone || phoneInput,
-      mergedFrom: existing.mergedFrom || [],
-      items: merged, total
+    const orderLines = Object.values(cart).map(entry => {
+      const menuItem = menuItems.find(item => item.id === entry.id);
+      return {
+        ...entry,
+        station: menuItem?.station || "Kitchen",
+        status: "pending",
+        orderedAt,
+        orderItemId: createOrderItemId()
+      };
     });
+    const commitOfflineOrder = async () => {
+      if (!liveTableDataLoaded) throw new Error("Wait for this table's cached data before ordering offline.");
+      const existing = liveTableData;
+      const batch = writeBatch(db);
+      decrementStockInOfflineBatch(batch, orderLines, menuItems);
+      batch.set(tableRef, {
+        tableNumber: tableNum,
+        status: "occupied",
+        orderStartedAt: existing.status === "occupied"
+          ? existing.orderStartedAt || existing.updatedAt || serverTimestamp()
+          : serverTimestamp(),
+        customerName: existing.customerName || nameInput,
+        customerPhone: existing.customerPhone || phoneInput,
+        items: arrayUnion(...orderLines),
+        total: increment(orderLines.reduce((sum, item) => sum + item.price * item.qty, 0)),
+        updatedAt: serverTimestamp()
+      }, { merge: true });
+      await batch.commit();
+    };
+
+    if (!navigator.onLine) {
+      await commitOfflineOrder();
+      showToast("Order queued offline; it will sync when connection returns.");
+    } else {
+      try {
+        await runTransaction(db, async transaction => {
+          const snap = await transaction.get(tableRef);
+          const existing = snap.exists() ? snap.data() : { items: [], customerName: "", customerPhone: "" };
+          await decrementStockInTransaction(transaction, orderLines);
+          const merged = [...(existing.items || []), ...orderLines];
+          transaction.set(tableRef, {
+            tableNumber: tableNum, status: "occupied", updatedAt: serverTimestamp(),
+            orderStartedAt: existing.status === "occupied"
+              ? existing.orderStartedAt || existing.updatedAt || serverTimestamp()
+              : serverTimestamp(),
+            customerName: existing.customerName || nameInput,
+            customerPhone: existing.customerPhone || phoneInput,
+            mergedFrom: existing.mergedFrom || [],
+            items: merged, total: merged.reduce((sum, item) => sum + item.price * item.qty, 0)
+          });
+        });
+        showToast("Order sent to kitchen!");
+      } catch (error) {
+        if (!isNetworkUnavailable(error)) throw error;
+        await commitOfflineOrder();
+        showToast("Order queued offline; it will sync when connection returns.");
+      }
+    }
     cart = {};
     updateCartBar();
     renderMenu();
     document.getElementById("orderModal").classList.add("hidden");
-    showToast("Order sent to kitchen!");
   } catch (error) {
     console.error("Could not place order.", error);
     showToast(`Could not place order: ${error.message}`);
@@ -289,6 +332,7 @@ onSnapshot(collection(db, "menu"), snapshot => {
   menuItems = snapshot.empty
     ? MENU_ITEMS.map(item => withDefaultVariant({ ...item, available: true, addons: [] }))
     : snapshot.docs.map(menuDoc => withDefaultVariant({ id: menuDoc.id, ...menuDoc.data() }));
+  reconcileExhaustedStock(menuItems);
   menuItems.sort((a, b) => a.name.localeCompare(b.name));
   renderMenu();
   if (!document.getElementById("customizeModal").classList.contains("hidden")) updateCustomizeTotal();
@@ -301,6 +345,7 @@ onSnapshot(collection(db, "menu"), snapshot => {
 
 onSnapshot(tableRef, snap => {
   liveTableData = snap.exists() ? snap.data() : { items: [], total: 0 };
+  liveTableDataLoaded = true;
   document.getElementById("billTotalBadge").textContent = `₹${liveTableData.total || 0}`;
   document.getElementById("liveBillTotal").textContent = `₹${liveTableData.total || 0}`;
   const list = document.getElementById("liveBillList");

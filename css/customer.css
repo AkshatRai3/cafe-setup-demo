@@ -29,6 +29,7 @@
 .price { font-weight: 700; font-size: 0.95rem; }
 .variant-prices { display: flex; flex-wrap: wrap; gap: 5px; margin: 4px 0 7px; }
 .variant-price-chip { background: #fff7ed; color: #92400e; border: 1px solid #fed7aa; border-radius: 99px; padding: 3px 8px; font-size: 0.76rem; font-weight: 700; white-space: nowrap; }
+.stock-badge { display: inline-block; margin: 0 0 5px; color: #047857; font-size: 0.74rem; font-weight: 800; }
 
 .qty-control { display: flex; align-items: center; gap: 10px; }
 .qty-btn {

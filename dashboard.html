@@ -39,7 +39,9 @@
       </nav>
       <div class="admin-session">
         <span id="adminEmail"></span>
+        <span class="network-status" id="networkStatus" role="status">Online</span>
         <a class="btn btn-outline btn-sm" href="kitchen.html" target="_blank" rel="noopener">Open KDS</a>
+        <a class="btn btn-outline btn-sm" href="waiter.html" target="_blank" rel="noopener">Open Waiter Mode</a>
         <button class="btn btn-outline btn-sm" id="signOutBtn">Sign out</button>
         <button class="btn btn-outline btn-sm" id="muteToggleBtn">Sound: ON</button>
       </div>
@@ -122,6 +124,8 @@
           </select>
           <label for="menuDescription">Description</label>
           <textarea id="menuDescription" rows="3" maxlength="300"></textarea>
+          <label for="menuStockCount">Stock Qty <span>(leave blank for unlimited)</span></label>
+          <input id="menuStockCount" type="number" min="0" step="1" placeholder="Unlimited" />
           <label>Variants <span>(e.g. Large, ₹490 exact selling price)</span></label>
           <div class="option-builder">
             <div class="option-input-row">

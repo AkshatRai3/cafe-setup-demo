@@ -3,6 +3,7 @@ import { MENU_ITEMS } from "./menu-data.js";
 import {
   addDoc, collection, deleteDoc, doc, onSnapshot, serverTimestamp, setDoc
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+import { reconcileExhaustedStock } from "./stock-utils.js";
 
 const menuCollection = collection(db, "menu");
 let menuItems = [];
@@ -38,15 +39,17 @@ function renderMenuItems() {
     <tr>
       <td><strong>${escapeHtml(item.name)}</strong>
         <span class="station-badge ${item.station === "Bar" ? "bar-station" : ""}">${item.station === "Bar" ? "Bar" : "Kitchen"}</span>
+        ${typeof item.stockCount === "number" ? `<span class="stock-badge">${Math.max(0, item.stockCount)} left</span>` : ""}
         <small>${escapeHtml(item.desc || "")}</small>
       </td>
       <td>${escapeHtml(item.category)}</td>
       <td>₹${Number(item.price) || 0}</td>
       <td>
-        <button class="availability-toggle ${item.available === false ? "unavailable" : ""}"
+        <button class="availability-toggle ${item.available === false || (typeof item.stockCount === "number" && item.stockCount <= 0) ? "unavailable" : ""}"
+          ${typeof item.stockCount === "number" && item.stockCount <= 0 ? "disabled" : ""}
           data-menu-action="toggle" data-id="${encodeURIComponent(item.id)}"
-          aria-label="${item.available === false ? "Mark available" : "Mark sold out"}: ${escapeHtml(item.name)}">
-          ${item.available === false ? "Sold Out" : "Available"}
+          aria-label="${typeof item.stockCount === "number" && item.stockCount <= 0 ? "Out of stock" : item.available === false ? "Mark available" : "Mark sold out"}: ${escapeHtml(item.name)}">
+          ${typeof item.stockCount === "number" && item.stockCount <= 0 ? "Out of Stock" : item.available === false ? "Sold Out" : "Available"}
         </button>
       </td>
       <td class="menu-row-actions">
@@ -111,6 +114,8 @@ function editItem(item) {
   categorySelect.value = item.category;
   document.getElementById("menuStation").value = item.station === "Bar" ? "Bar" : "Kitchen";
   document.getElementById("menuDescription").value = item.desc || "";
+  document.getElementById("menuStockCount").value =
+    typeof item.stockCount === "number" ? String(Math.max(0, item.stockCount)) : "";
   const savedVariants = Array.isArray(item.variants) ? item.variants : [];
   draftVariants = savedVariants.length ? savedVariants.map(variant => ({
     label: variant.label,
@@ -133,6 +138,11 @@ document.getElementById("menuItemForm").addEventListener("submit", async event =
   try {
     const id = document.getElementById("menuItemId").value;
     const existing = menuItems.find(item => item.id === id);
+    const stockValue = document.getElementById("menuStockCount").value;
+    const stockCount = stockValue === "" ? null : Number(stockValue);
+    if (stockCount !== null && (!Number.isInteger(stockCount) || stockCount < 0)) {
+      throw new Error("Stock quantity must be a non-negative whole number, or blank for unlimited.");
+    }
     if (!draftVariants.length) throw new Error("Add at least one variant with its exact selling price.");
     if (draftVariants.some(variant =>
       !variant.label.trim() || !Number.isFinite(Number(variant.price)) || Number(variant.price) < 0
@@ -144,9 +154,16 @@ document.getElementById("menuItemForm").addEventListener("submit", async event =
       name: document.getElementById("menuName").value.trim(),
       category: document.getElementById("menuCategory").value,
       station: document.getElementById("menuStation").value || "Kitchen",
+      stockCount,
       price,
       desc: document.getElementById("menuDescription").value.trim(),
-      available: existing ? existing.available !== false : true,
+      available: stockCount === 0
+        ? false
+        : existing
+          ? typeof existing.stockCount === "number" && existing.stockCount <= 0
+            ? true
+            : existing.available !== false
+          : true,
       variants: draftVariants.map(variant => ({
         label: variant.label,
         extraPrice: Math.round((variant.price - price + Number.EPSILON) * 100) / 100
@@ -208,6 +225,10 @@ document.getElementById("menuItemsBody").addEventListener("click", async event =
     return;
   }
   if (button.dataset.menuAction === "toggle") {
+    if (typeof item.stockCount === "number" && item.stockCount <= 0) {
+      document.getElementById("menuMessage").textContent = "Restock this item before marking it available.";
+      return;
+    }
     button.disabled = true;
     try {
       await setDoc(doc(db, "menu", id), {
@@ -246,7 +267,7 @@ document.getElementById("seedMenuBtn").addEventListener("click", async event => 
   try {
     await Promise.all(MENU_ITEMS.map(item => setDoc(doc(db, "menu", item.id), {
       name: item.name, category: item.category, price: item.price, desc: item.desc,
-      station: "Kitchen", available: true, variants: [{ label: "Regular", extraPrice: 0 }],
+      station: "Kitchen", stockCount: null, available: true, variants: [{ label: "Regular", extraPrice: 0 }],
       addons: [], updatedAt: serverTimestamp()
     })));
     document.getElementById("menuMessage").textContent = "Starter menu imported.";
@@ -273,6 +294,7 @@ export function startMenuManager() {
   stopMenuListener = onSnapshot(menuCollection, snapshot => {
     menuIsEmpty = snapshot.empty;
     menuItems = snapshot.docs.map(menuDoc => ({ id: menuDoc.id, ...menuDoc.data() }));
+    reconcileExhaustedStock(menuItems);
     menuItems.sort((a, b) => a.name.localeCompare(b.name));
     notifyMenuSubscribers();
     if (!document.getElementById("menuView").classList.contains("hidden")) renderMenuItems();

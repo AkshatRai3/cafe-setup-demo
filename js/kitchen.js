@@ -26,6 +26,17 @@ let soundEnabled = true;
 let audioContext = null;
 let toastTimer = null;
 
+function updateNetworkStatus() {
+  const status = document.getElementById("networkStatus");
+  const online = navigator.onLine;
+  status.textContent = online ? "Online" : "Offline · queued locally";
+  status.classList.toggle("offline", !online);
+  status.setAttribute("aria-label", online ? "Online" : "Offline; writes will sync when connected");
+}
+window.addEventListener("online", updateNetworkStatus);
+window.addEventListener("offline", updateNetworkStatus);
+updateNetworkStatus();
+
 function loadStation() {
   try {
     const savedStation = localStorage.getItem("kdsStation");

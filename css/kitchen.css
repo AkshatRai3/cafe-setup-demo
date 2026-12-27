@@ -29,6 +29,10 @@ button { cursor: pointer; }
 .kds-button.secondary { background: transparent; }
 .kds-button:disabled { opacity: 0.55; cursor: wait; }
 .kds-live-info { justify-content: flex-end; flex-wrap: wrap; }
+.network-status { display: inline-flex; align-items: center; gap: 5px; padding: 5px 9px; border-radius: 99px; color: #a7f3d0; background: #064e3b; font-size: 0.75rem; font-weight: 800; white-space: nowrap; }
+.network-status::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--kds-green); }
+.network-status.offline { color: #fecaca; background: #7f1d1d; }
+.network-status.offline::before { background: var(--kds-red); }
 .pending-count { padding: 7px 11px; border-radius: 99px; background: #064e3b; color: #a7f3d0; font-size: 0.88rem; font-weight: 800; white-space: nowrap; }
 #liveClock { color: var(--kds-muted); font-variant-numeric: tabular-nums; font-weight: 700; }
 .kds-orders { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr)); gap: 16px; padding: 20px 22px 30px; align-items: start; }
