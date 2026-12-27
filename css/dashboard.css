@@ -40,6 +40,10 @@
   font-weight: 600; cursor: pointer; color: var(--muted);
 }
 .dash-tab.active { background: #f3f4f6; color: var(--text); }
+.inventory-tab-count {
+  display: inline-grid; place-items: center; min-width: 20px; height: 20px; margin-left: 4px;
+  padding: 0 5px; border-radius: 99px; color: #fff; background: #d97706; font-size: 0.7rem;
+}
 
 .dash-view { padding: 20px 24px; }
 .cafe-info-settings { margin: 10px 24px 0; padding: 8px 12px; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; }
@@ -172,7 +176,11 @@
 .menu-form h3 { margin-bottom: 4px; }
 .menu-form label { font-size: 0.86rem; font-weight: 600; }
 .option-builder { display: grid; gap: 8px; }
+.recipe-builder { display: grid; gap: 8px; border: 0; padding: 0; }
+.recipe-builder legend { margin-bottom: 2px; font-size: 0.86rem; font-weight: 700; }
+.recipe-builder > small { color: var(--muted); font-size: 0.78rem; }
 .option-input-row { display: grid; grid-template-columns: minmax(0, 1fr) 92px auto; gap: 6px; align-items: center; }
+.recipe-input-row { grid-template-columns: minmax(0, 1fr) 110px auto; }
 .option-input-row input { min-width: 0; }
 .option-input-row .btn { white-space: nowrap; padding-inline: 9px; }
 .option-list { list-style: none; display: grid; gap: 6px; }
@@ -186,9 +194,28 @@
 .menu-items-table th, .report-table th { background: #f9fafb; color: var(--muted); font-size: 0.78rem; text-transform: uppercase; }
 .menu-items-table td small { display: block; color: var(--muted); margin-top: 3px; max-width: 240px; }
 .menu-row-actions { white-space: nowrap; }
+.inventory-layout { display: grid; grid-template-columns: minmax(270px, 340px) minmax(0, 1fr); gap: 18px; align-items: start; }
+.inventory-form, .inventory-table-wrap {
+  display: grid; gap: 8px; padding: 18px; background: var(--surface);
+  border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow);
+}
+.inventory-form h3 { margin-bottom: 4px; }
+.inventory-form label { font-size: 0.86rem; font-weight: 600; }
+.inventory-form input, .inventory-form select { width: 100%; }
+.inventory-table-wrap { display: block; overflow-x: auto; }
+.inventory-table { width: 100%; border-collapse: collapse; font-size: 0.88rem; }
+.inventory-table th, .inventory-table td { padding: 11px 10px; text-align: left; vertical-align: middle; border-bottom: 1px solid var(--border); }
+.inventory-table th { background: #f9fafb; color: var(--muted); font-size: 0.78rem; text-transform: uppercase; }
+.inventory-row-actions { min-width: 245px; white-space: nowrap; }
+.inventory-row-actions .btn { margin: 2px; }
+.inventory-status { display: inline-block; padding: 4px 8px; border-radius: 99px; font-size: 0.72rem; font-weight: 800; white-space: nowrap; }
+.inventory-status.ok { color: #065f46; background: #d1fae5; }
+.inventory-status.low { color: #92400e; background: #fef3c7; }
+.inventory-status.out { color: #991b1b; background: #fee2e2; }
 .availability-toggle { border: 0; border-radius: 99px; padding: 7px 10px; cursor: pointer; font-weight: 700; color: #065f46; background: #d1fae5; }
 .availability-toggle.unavailable { color: #991b1b; background: #fee2e2; }
 .form-message { min-height: 1.35em; margin: 0 0 8px; color: var(--muted); font-size: 0.88rem; }
+.form-message.error-message { color: var(--danger); }
 .report-controls { display: flex; align-items: center; gap: 8px; }
 .report-controls label { font-size: 0.85rem; font-weight: 600; }
 .report-controls select { min-width: 140px; }
@@ -204,6 +231,7 @@
 
 @media (max-width: 900px) {
   .menu-manager-layout { grid-template-columns: 1fr; }
+  .inventory-layout { grid-template-columns: 1fr; }
 }
 @media (max-width: 760px) {
   .section-heading { align-items: flex-start; flex-direction: column; }
@@ -211,6 +239,7 @@
   .menu-items-table { min-width: 650px; }
   .option-input-row { grid-template-columns: minmax(0, 1fr) 82px; }
   .option-input-row .btn { grid-column: 1 / -1; }
+  .recipe-input-row { grid-template-columns: minmax(0, 1fr) 82px; }
   .reminders-send-toolbar, .reminder-actions { align-items: flex-start; flex-direction: column; }
 }
 

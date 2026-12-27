@@ -4,6 +4,7 @@ import {
   addDoc, collection, deleteDoc, doc, onSnapshot, serverTimestamp, setDoc
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { reconcileExhaustedStock } from "./stock-utils.js";
+import { subscribeInventory } from "./inventory.js";
 
 const menuCollection = collection(db, "menu");
 let menuItems = [];
@@ -12,6 +13,9 @@ let stopMenuListener = null;
 let itemToDelete = null;
 let draftVariants = [];
 let draftAddons = [];
+let draftRecipe = [];
+let ingredients = [];
+let stopInventorySubscription = null;
 const menuSubscribers = new Set();
 
 function escapeHtml(value = "") {
@@ -73,6 +77,46 @@ function renderOptionList(kind) {
   }).join("");
 }
 
+function renderRecipeBuilder() {
+  const select = document.getElementById("recipeIngredientSelect");
+  if (!select) return;
+  select.innerHTML = `<option value="">Select ingredient</option>${ingredients.map(ingredient => `
+    <option value="${escapeHtml(ingredient.id)}">${escapeHtml(ingredient.name)} (${escapeHtml(ingredient.unit)})</option>
+  `).join("")}`;
+  document.getElementById("recipeList").innerHTML = draftRecipe.map((recipe, index) => `
+    <li>
+      <span>${escapeHtml(recipe.ingredientName)} — ${escapeHtml(recipe.qtyUsed)} ${escapeHtml(recipe.unit)}</span>
+      <button class="btn btn-outline btn-sm" type="button" data-recipe-index="${index}"
+        aria-label="Remove ${escapeHtml(recipe.ingredientName)}">Remove</button>
+    </li>`).join("");
+}
+
+function addRecipeIngredient() {
+  const select = document.getElementById("recipeIngredientSelect");
+  const qtyInput = document.getElementById("recipeQtyUsed");
+  const ingredient = ingredients.find(entry => entry.id === select.value);
+  const qtyUsed = Number(qtyInput.value);
+  const message = document.getElementById("menuMessage");
+  if (!ingredient || qtyInput.value === "" || !Number.isFinite(qtyUsed) || qtyUsed <= 0) {
+    message.textContent = "Choose an ingredient and enter a quantity greater than zero.";
+    return;
+  }
+  if (draftRecipe.some(recipe => recipe.ingredientId === ingredient.id)) {
+    message.textContent = "That ingredient is already in this recipe.";
+    return;
+  }
+  draftRecipe.push({
+    ingredientId: ingredient.id,
+    ingredientName: ingredient.name,
+    unit: ingredient.unit,
+    qtyUsed
+  });
+  select.value = "";
+  qtyInput.value = "";
+  message.textContent = "";
+  renderRecipeBuilder();
+}
+
 function addOption(kind) {
   const isVariant = kind === "variant";
   const nameInput = document.getElementById(isVariant ? "variantLabel" : "addonName");
@@ -100,8 +144,10 @@ function resetForm() {
   document.getElementById("cancelMenuEditBtn").classList.add("hidden");
   draftVariants = [];
   draftAddons = [];
+  draftRecipe = [];
   renderOptionList("variant");
   renderOptionList("addon");
+  renderRecipeBuilder();
 }
 
 function editItem(item) {
@@ -122,8 +168,12 @@ function editItem(item) {
     price: (Number(item.price) || 0) + (Number(variant.extraPrice) || 0)
   })) : [{ label: "Regular", price: Number(item.price) || 0 }];
   draftAddons = Array.isArray(item.addons) ? item.addons.map(addon => ({ ...addon })) : [];
+  draftRecipe = Array.isArray(item.recipe)
+    ? item.recipe.filter(recipe => recipe.ingredientId && Number(recipe.qtyUsed) > 0).map(recipe => ({ ...recipe }))
+    : [];
   renderOptionList("variant");
   renderOptionList("addon");
+  renderRecipeBuilder();
   document.getElementById("menuFormTitle").textContent = "Edit Menu Item";
   document.getElementById("cancelMenuEditBtn").classList.remove("hidden");
   document.getElementById("menuName").focus();
@@ -169,6 +219,7 @@ document.getElementById("menuItemForm").addEventListener("submit", async event =
         extraPrice: Math.round((variant.price - price + Number.EPSILON) * 100) / 100
       })),
       addons: draftAddons,
+      recipe: draftRecipe.map(recipe => ({ ...recipe })),
       updatedAt: serverTimestamp()
     };
     if (!item.name) throw new Error("Enter a menu item name.");
@@ -186,6 +237,13 @@ document.getElementById("menuItemForm").addEventListener("submit", async event =
 
 document.getElementById("addVariantBtn").addEventListener("click", () => addOption("variant"));
 document.getElementById("addAddonBtn").addEventListener("click", () => addOption("addon"));
+document.getElementById("addRecipeIngredientBtn").addEventListener("click", addRecipeIngredient);
+document.getElementById("recipeList").addEventListener("click", event => {
+  const button = event.target.closest("[data-recipe-index]");
+  if (!button) return;
+  draftRecipe.splice(Number(button.dataset.recipeIndex), 1);
+  renderRecipeBuilder();
+});
 [
   ["variantLabel", "variant"], ["variantPrice", "variant"],
   ["addonName", "addon"], ["addonPrice", "addon"]
@@ -291,6 +349,10 @@ export function subscribeMenu(callback) {
 
 export function startMenuManager() {
   stopMenuManager();
+  stopInventorySubscription = subscribeInventory(items => {
+    ingredients = items;
+    renderRecipeBuilder();
+  });
   stopMenuListener = onSnapshot(menuCollection, snapshot => {
     menuIsEmpty = snapshot.empty;
     menuItems = snapshot.docs.map(menuDoc => ({ id: menuDoc.id, ...menuDoc.data() }));
@@ -307,5 +369,7 @@ export function startMenuManager() {
 export function stopMenuManager() {
   stopMenuListener?.();
   stopMenuListener = null;
+  stopInventorySubscription?.();
+  stopInventorySubscription = null;
   menuSubscribers.clear();
 }

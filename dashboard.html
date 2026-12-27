@@ -34,6 +34,9 @@
       <nav class="dash-tabs">
         <button class="dash-tab active" data-view="tablesView">Live Tables</button>
         <button class="dash-tab" data-view="menuView">Menu Manager</button>
+        <button class="dash-tab" data-view="inventoryView">
+          Inventory <span class="inventory-tab-count hidden" id="inventoryLowStockCount">0</span>
+        </button>
         <button class="dash-tab" data-view="reportsView">Reports</button>
         <button class="dash-tab" data-view="remindersView">Customer Reminders</button>
       </nav>
@@ -144,6 +147,19 @@
             </div>
             <ul class="option-list" id="addonList"></ul>
           </div>
+          <fieldset class="recipe-builder">
+            <legend>Recipe / Ingredients Used (Optional)</legend>
+            <div class="option-input-row recipe-input-row">
+              <select id="recipeIngredientSelect" aria-label="Recipe ingredient">
+                <option value="">Select ingredient</option>
+              </select>
+              <input id="recipeQtyUsed" type="number" min="0.001" step="any"
+                placeholder="Qty per item" aria-label="Quantity used per item" />
+              <button class="btn btn-outline btn-sm" id="addRecipeIngredientBtn" type="button">+ Add</button>
+            </div>
+            <ul class="option-list" id="recipeList"></ul>
+            <small>Ingredient quantities are deducted for each menu item sold.</small>
+          </fieldset>
           <div class="form-actions">
             <button class="btn btn-primary" type="submit">Save Item</button>
             <button class="btn btn-outline hidden" id="cancelMenuEditBtn" type="button">Cancel Edit</button>
@@ -158,7 +174,51 @@
       </div>
     </section>
 
-    <!-- View 3: Reports -->
+    <!-- View 3: Inventory -->
+    <section id="inventoryView" class="dash-view hidden">
+      <div class="section-heading">
+        <div>
+          <h2>Raw-Material Inventory</h2>
+          <p>Track ingredient levels, restocks, and wastage.</p>
+        </div>
+        <button class="btn btn-primary" id="exportInventoryCsvBtn">Export Stock CSV</button>
+      </div>
+      <p class="form-message" id="inventoryMessage" role="status" aria-live="polite"></p>
+      <div class="inventory-layout">
+        <form class="inventory-form" id="inventoryForm">
+          <h3 id="inventoryFormTitle">Add Ingredient</h3>
+          <input type="hidden" id="inventoryItemId" />
+          <label for="ingredientName">Name</label>
+          <input id="ingredientName" type="text" maxlength="100" required />
+          <label for="ingredientUnit">Unit</label>
+          <select id="ingredientUnit" required>
+            <option value="g">g</option>
+            <option value="kg">kg</option>
+            <option value="ml">ml</option>
+            <option value="L">L</option>
+            <option value="pcs">pcs</option>
+          </select>
+          <label for="ingredientCurrentStock">Current Stock</label>
+          <input id="ingredientCurrentStock" type="number" min="0" step="any" required />
+          <label for="ingredientMinStock">Low-Stock Alert Threshold</label>
+          <input id="ingredientMinStock" type="number" min="0" step="any" value="0" required />
+          <div class="form-actions">
+            <button class="btn btn-primary" type="submit">Save Ingredient</button>
+            <button class="btn btn-outline hidden" id="cancelInventoryEditBtn" type="button">Cancel Edit</button>
+          </div>
+        </form>
+        <div class="inventory-table-wrap">
+          <table class="inventory-table">
+            <thead>
+              <tr><th>Ingredient</th><th>Unit</th><th>Current</th><th>Minimum</th><th>Status</th><th>Actions</th></tr>
+            </thead>
+            <tbody id="inventoryItemsBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- View 4: Reports -->
     <section id="reportsView" class="dash-view hidden">
       <div class="section-heading">
         <div>
@@ -187,7 +247,7 @@
       </div>
     </section>
 
-    <!-- View 4: Customer Reminders -->
+    <!-- View 5: Customer Reminders -->
     <section id="remindersView" class="dash-view hidden">
       <div class="reminders-send-toolbar">
         <button class="btn btn-primary" id="sendFilteredOffersBtn">Send to All Filtered (Auto)</button>

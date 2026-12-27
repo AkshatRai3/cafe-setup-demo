@@ -10,6 +10,7 @@ import {
 import {
   decrementStockInOfflineBatch, decrementStockInTransaction, reconcileExhaustedStock
 } from "./stock-utils.js";
+import { deductRecipeStock } from "./inventory.js";
 
 const ADMIN_EMAILS = new Set(["akshatrai313@gmail.com"]);
 const TABLE_COUNT = 12;
@@ -218,7 +219,7 @@ function updateCustomizeTotal() {
   document.getElementById("waiterAddCustomItemBtn").textContent = `Add to Cart — ₹${formatPrice(total)}`;
 }
 
-function appendOfflineOrder(tableNumber, orderLines) {
+async function appendOfflineOrder(tableNumber, orderLines) {
   if (!tablesLoaded) throw new Error("Wait for the table list to load before ordering offline.");
   const existing = tablesState[`table_${tableNumber}`] || { items: [], status: "free" };
   const batch = writeBatch(db);
@@ -235,7 +236,14 @@ function appendOfflineOrder(tableNumber, orderLines) {
     total: increment(orderLines.reduce((sum, item) => sum + item.price * item.qty, 0)),
     updatedAt: serverTimestamp()
   }, { merge: true });
-  return batch.commit();
+  await batch.commit();
+  try {
+    await deductRecipeStock(db, orderLines);
+    return true;
+  } catch (recipeError) {
+    console.error("Order was queued, but ingredient stock deduction failed.", recipeError);
+    return false;
+  }
 }
 
 async function sendOrder() {
@@ -253,6 +261,7 @@ async function sendOrder() {
         ...entry,
         addedBy: "Waiter",
         station: menuItem.station || "Kitchen",
+        recipe: Array.isArray(menuItem.recipe) ? menuItem.recipe : [],
         status: "pending",
         orderedAt,
         orderItemId: createOrderItemId()
@@ -260,8 +269,10 @@ async function sendOrder() {
     });
 
     if (!navigator.onLine) {
-      await appendOfflineOrder(tableNumber, orderLines);
-      showToast("Order queued offline; it will sync when connection returns.");
+      const recipeDeducted = await appendOfflineOrder(tableNumber, orderLines);
+      showToast(recipeDeducted
+        ? "Order queued offline; it will sync when connection returns."
+        : "Order queued; ingredient stock deduction failed. Check inventory.");
     } else {
       try {
         const tableRef = doc(db, "tables", `table_${tableNumber}`);
@@ -284,11 +295,19 @@ async function sendOrder() {
             updatedAt: serverTimestamp()
           });
         });
-        showToast("Order sent to Table & Kitchen.");
+        try {
+          await deductRecipeStock(db, orderLines);
+          showToast("Order sent to Table & Kitchen.");
+        } catch (recipeError) {
+          console.error("Order was placed, but ingredient stock deduction failed.", recipeError);
+          showToast("Order sent; ingredient stock deduction failed. Check inventory.");
+        }
       } catch (error) {
         if (!isNetworkUnavailable(error)) throw error;
-        await appendOfflineOrder(tableNumber, orderLines);
-        showToast("Order queued offline; it will sync when connection returns.");
+        const recipeDeducted = await appendOfflineOrder(tableNumber, orderLines);
+        showToast(recipeDeducted
+          ? "Order queued offline; it will sync when connection returns."
+          : "Order queued; ingredient stock deduction failed. Check inventory.");
       }
     }
 

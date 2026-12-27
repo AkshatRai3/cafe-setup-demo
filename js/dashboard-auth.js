@@ -12,6 +12,7 @@ import { startDashboard, stopDashboard } from "./dashboard.js";
 import { startReminders, stopReminders } from "./reminders.js";
 import { startMenuManager, stopMenuManager } from "./menu-manager.js";
 import { startReports, stopReports } from "./reports.js";
+import { startInventoryManager, stopInventoryManager } from "./inventory.js";
 
 const ADMIN_EMAILS = new Set(["akshatrai313@gmail.com"]);
 const signInScreen = document.getElementById("adminSignIn");
@@ -35,6 +36,7 @@ function stopDashboardData() {
   stopDashboard();
   stopReminders();
   stopMenuManager();
+  stopInventoryManager();
   stopReports();
   dashboardStarted = false;
 }
@@ -140,6 +142,7 @@ onAuthStateChanged(auth, async (user) => {
   authMessage.textContent = "";
 
   if (!dashboardStarted) {
+    startInventoryManager();
     startMenuManager();
     startDashboard();
     startReminders();

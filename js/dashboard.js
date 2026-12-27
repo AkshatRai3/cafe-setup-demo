@@ -8,6 +8,7 @@ import {
 import {
   decrementStockInOfflineBatch, decrementStockInTransaction
 } from "./stock-utils.js";
+import { deductRecipeStock } from "./inventory.js";
 
 const TOTAL_TABLES = 12;
 let tablesState = {};
@@ -416,6 +417,7 @@ window.addManualItem = async () => {
   const ref = doc(db, "tables", `table_${tableNumber}`);
   const orderLine = {
     id, name: menuItem.name, price: menuItem.price, qty: 1, addedBy: "manager",
+    recipe: Array.isArray(menuItem.recipe) ? menuItem.recipe : [],
     station: menuItem.station || "Kitchen", status: "pending", orderedAt: Date.now(),
     orderItemId: createOrderItemId()
   };
@@ -437,12 +439,21 @@ window.addManualItem = async () => {
       updatedAt: serverTimestamp()
     }, { merge: true });
     await batch.commit();
+    try {
+      await deductRecipeStock(db, [orderLine]);
+      return true;
+    } catch (recipeError) {
+      console.error("Order was queued, but ingredient stock deduction failed.", recipeError);
+      return false;
+    }
   };
 
   try {
     if (!navigator.onLine) {
-      await appendOfflineOrder();
-      showDashboardToast("Order queued offline; it will sync when connection returns.");
+      const recipeDeducted = await appendOfflineOrder();
+      showDashboardToast(recipeDeducted
+        ? "Order queued offline; it will sync when connection returns."
+        : "Order queued; ingredient stock deduction failed. Check inventory.");
       return;
     }
     try {
@@ -465,10 +476,19 @@ window.addManualItem = async () => {
           total: items.reduce((sum, item) => sum + item.price * item.qty, 0)
         });
       });
+      try {
+        await deductRecipeStock(db, [orderLine]);
+        showDashboardToast("Item added; recipe ingredients deducted.");
+      } catch (recipeError) {
+        console.error("Order was added, but ingredient stock deduction failed.", recipeError);
+        showDashboardToast("Item added; ingredient stock deduction failed. Check inventory.");
+      }
     } catch (error) {
       if (!["unavailable", "deadline-exceeded"].includes(error?.code)) throw error;
-      await appendOfflineOrder();
-      showDashboardToast("Order queued offline; it will sync when connection returns.");
+      const recipeDeducted = await appendOfflineOrder();
+      showDashboardToast(recipeDeducted
+        ? "Order queued offline; it will sync when connection returns."
+        : "Order queued; ingredient stock deduction failed. Check inventory.");
     }
   } catch (error) {
     console.error("Could not add the manual order.", error);
